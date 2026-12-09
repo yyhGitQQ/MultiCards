@@ -1,0 +1,371 @@
+<UserControl x:Class="MultiCards.Controls.NodeView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             ClipToBounds="False">
+    <UserControl.Resources>
+        <Style x:Key="ChipButton" TargetType="Button">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Foreground" Value="{DynamicResource Theme.ChipFg}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Margin" Value="3,0,0,0"/>
+            <Setter Property="Padding" Value="6,2"/>
+            <Setter Property="Background" Value="{DynamicResource Theme.ChipBg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Theme.ChipBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="4">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.ChipHover}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.ChipHover}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="PopupLabel" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Margin" Value="0,8,0,3"/>
+            <Setter Property="Foreground" Value="{DynamicResource Theme.StatusFg}"/>
+        </Style>
+
+        <Style x:Key="PopupField" TargetType="Control">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Background" Value="{DynamicResource Theme.EditorBg}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Theme.EditorFg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Theme.ChipBorder}"/>
+        </Style>
+
+        <!-- 下拉项：系统默认风格是白底黑字，在深色皮肤里会炸眼，这里统一套主题色 -->
+        <Style x:Key="PopupComboItem" TargetType="ComboBoxItem">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="6,3"/>
+            <Setter Property="Background" Value="{DynamicResource Theme.PanelBg}"/>
+            <Setter Property="Foreground" Value="{DynamicResource Theme.EditorFg}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBoxItem">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsHighlighted" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.ChipHover}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 深色皮肤里系统滚动条是白底，统一替换成细窄的主题色滑块 -->
+        <Style TargetType="ScrollBar">
+            <Setter Property="Width" Value="8"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ScrollBar">
+                        <Grid Background="Transparent">
+                            <Track x:Name="PART_Track" IsDirectionReversed="True" Orientation="{TemplateBinding Orientation}">
+                                <Track.Thumb>
+                                    <Thumb>
+                                        <Thumb.Template>
+                                            <ControlTemplate TargetType="Thumb">
+                                                <Border Background="{DynamicResource Theme.ChipBorder}" CornerRadius="3" Margin="1,0"/>
+                                            </ControlTemplate>
+                                        </Thumb.Template>
+                                    </Thumb>
+                                </Track.Thumb>
+                                <Track.IncreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageDownCommand" Focusable="False" Opacity="0"/>
+                                </Track.IncreaseRepeatButton>
+                                <Track.DecreaseRepeatButton>
+                                    <RepeatButton Command="ScrollBar.PageUpCommand" Focusable="False" Opacity="0"/>
+                                </Track.DecreaseRepeatButton>
+                            </Track>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 可编辑下拉：Aero2 模板把输入区和箭头底板写死成白色，这里自绘一套 -->
+        <Style x:Key="PopupCombo" TargetType="ComboBox" BasedOn="{StaticResource PopupField}">
+            <Setter Property="MinHeight" Value="22"/>
+            <Setter Property="Padding" Value="4,2"/>
+            <Setter Property="ItemContainerStyle" Value="{StaticResource PopupComboItem}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ComboBox">
+                        <Grid>
+                            <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                    BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="3">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="Auto"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox x:Name="PART_EditableTextBox" Grid.Column="0" Margin="3,0,0,0"
+                                             Background="Transparent" BorderThickness="0" Padding="0"
+                                             FontSize="{TemplateBinding FontSize}"
+                                             Foreground="{TemplateBinding Foreground}"
+                                             CaretBrush="{TemplateBinding Foreground}"
+                                             VerticalContentAlignment="Center" Visibility="Collapsed"/>
+                                    <ContentPresenter x:Name="PART_Content" Grid.Column="0" Margin="4,0,0,0"
+                                                      VerticalAlignment="Center" IsHitTestVisible="False"
+                                                      Content="{TemplateBinding SelectionBoxItem}"
+                                                      ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                                                      ContentStringFormat="{TemplateBinding SelectionBoxItemStringFormat}"/>
+                                    <ToggleButton x:Name="toggleButton" Grid.Column="1" Focusable="False" ClickMode="Press"
+                                                  IsChecked="{Binding IsDropDownOpen, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}">
+                                        <ToggleButton.Template>
+                                            <ControlTemplate TargetType="ToggleButton">
+                                                <Border Background="Transparent" Width="16">
+                                                    <Path Data="M 0 0 L 4 4 L 8 0" Stroke="{DynamicResource Theme.EditorFg}"
+                                                          StrokeThickness="1.2" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </ControlTemplate>
+                                        </ToggleButton.Template>
+                                    </ToggleButton>
+                                </Grid>
+                            </Border>
+                            <Popup x:Name="PART_Popup" AllowsTransparency="True" Placement="Bottom" Focusable="False"
+                                   IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="Fade">
+                                <Border Background="{DynamicResource Theme.PanelBg}" BorderBrush="{DynamicResource Theme.PanelBorder}"
+                                        BorderThickness="1" CornerRadius="4"
+                                        MinWidth="{Binding ActualWidth, RelativeSource={RelativeSource TemplatedParent}}"
+                                        MaxHeight="{TemplateBinding MaxDropDownHeight}">
+                                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                                        <ItemsPresenter/>
+                                    </ScrollViewer>
+                                </Border>
+                            </Popup>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsEditable" Value="True">
+                                <Setter TargetName="PART_EditableTextBox" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="PART_Content" Property="Visibility" Value="Collapsed"/>
+                            </Trigger>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Theme.Accent}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Border x:Name="RootBorder" Background="{DynamicResource Theme.NodeBg}"
+                BorderBrush="{DynamicResource Theme.NodeBorder}" BorderThickness="1"
+                CornerRadius="8" MouseLeftButtonDown="RootBorder_MouseLeftButtonDown"
+                MouseRightButtonUp="RootBorder_MouseRightButtonUp">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="30"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- 标题栏 -->
+                <Border x:Name="TitleBar" Grid.Row="0" Background="{DynamicResource Theme.TitleBg}"
+                        BorderBrush="{DynamicResource Theme.TitleBorder}"
+                        BorderThickness="0,0,0,1" CornerRadius="7,7,0,0"
+                        MouseLeftButtonDown="TitleBar_MouseLeftButtonDown"
+                        MouseRightButtonUp="TitleBar_MouseRightButtonUp">
+                    <Grid Margin="5,0,4,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="CollapseButton" Grid.Column="0" Content="▾" Width="20" Height="20"
+                                Padding="0" FontSize="11" Margin="0" Style="{StaticResource ChipButton}"
+                                Click="CollapseButton_Click" ToolTip="折叠 / 展开节点"/>
+                        <Grid Grid.Column="1" Margin="5,0,4,0">
+                            <TextBlock x:Name="TitleText" VerticalAlignment="Center" FontSize="12"
+                                       FontWeight="SemiBold" Foreground="{DynamicResource Theme.TitleFg}"
+                                       TextTrimming="CharacterEllipsis" Background="Transparent"
+                                       MouseLeftButtonDown="TitleText_MouseLeftButtonDown"/>
+                            <TextBox x:Name="TitleEdit" Visibility="Collapsed" FontSize="12"
+                                     VerticalContentAlignment="Center" KeyDown="TitleEdit_KeyDown"
+                                     LostKeyboardFocus="TitleEdit_LostKeyboardFocus"/>
+                        </Grid>
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="DirtyBadge" Text="●" FontSize="13" Foreground="#F59E0B"
+                                       VerticalAlignment="Center" Margin="0,0,2,0" Visibility="Collapsed"
+                                       ToolTip="当前浏览地址已偏离基准地址（临时状态，未写入数据库）"/>
+                            <Button x:Name="SaveAddressButton" Content="存址" Style="{StaticResource ChipButton}"
+                                    Click="SaveAddress_Click" Visibility="Collapsed"
+                                    ToolTip="把当前浏览地址保存为节点基准地址（写入数据库）"/>
+                            <Button x:Name="RestoreAddressButton" Content="回退" Style="{StaticResource ChipButton}"
+                                    Click="RestoreAddress_Click" Visibility="Collapsed"
+                                    ToolTip="导航回节点基准地址（不修改数据库）"/>
+                            <Button x:Name="ChildToggleButton" Grid.Column="2" Content="▾" Style="{StaticResource ChipButton}"
+                                    Visibility="Collapsed" Margin="0,0,2,0"
+                                    Click="ChildToggleButton_Click"
+                                    ToolTip="收起 / 展开子卡片"/>
+                            <Button x:Name="InsertImageButton" Content="图" Style="{StaticResource ChipButton}"
+                                    Click="InsertImage_Click" ToolTip="在正文中插入图片"/>
+                            <Button x:Name="StyleButton" Content="Aa" Style="{StaticResource ChipButton}"
+                                    Click="StyleButton_Click" ToolTip="字体 / 字色 / 背景图片"/>
+                            <Button x:Name="AttachButton" Content="附件" Style="{StaticResource ChipButton}"
+                                    Click="AttachButton_Click" ToolTip="显示 / 隐藏附件面板"/>
+                            <Button x:Name="CloseButton" Content="✕" Style="{StaticResource ChipButton}"
+                                    Click="CloseButton_Click" ToolTip="删除节点"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- 内容区（按节点类型在代码里填充） -->
+                <Grid Grid.Row="1" x:Name="ContentHost"/>
+
+                <!-- 附件面板 -->
+                <Border x:Name="AttachmentPanel" Grid.Row="2" Visibility="Collapsed"
+                        Background="{DynamicResource Theme.PanelBg}"
+                        BorderBrush="{DynamicResource Theme.PanelBorder}" BorderThickness="0,1,0,0"
+                        CornerRadius="0,0,7,7">
+                    <DockPanel Margin="6,4,6,6">
+                        <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" Margin="0,4,0,0">
+                            <Button Content="添加" Style="{StaticResource ChipButton}" Margin="0" Click="AddAttachment_Click"/>
+                            <Button Content="打开" Style="{StaticResource ChipButton}" Click="OpenAttachment_Click"/>
+                            <Button Content="另存为" Style="{StaticResource ChipButton}" Click="SaveAttachmentAs_Click"/>
+                            <Button Content="复制链接" Style="{StaticResource ChipButton}" Click="CopyAttachmentLink_Click"/>
+                            <Button Content="删除" Style="{StaticResource ChipButton}" Click="DeleteAttachment_Click"/>
+                        </StackPanel>
+                        <ListBox x:Name="AttachmentList" DisplayMemberPath="Display" FontSize="11"
+                                 BorderThickness="0" Background="Transparent" Height="76"
+                                 Foreground="{DynamicResource Theme.EditorFg}"
+                                 MouseDoubleClick="AttachmentList_MouseDoubleClick"/>
+                    </DockPanel>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- 四个锚点 -->
+        <Grid x:Name="AnchorLayer" ClipToBounds="False">
+            <Ellipse x:Name="AnchorTop" Width="11" Height="11" Fill="{DynamicResource Theme.Accent}"
+                     Stroke="#FFFFFF" StrokeThickness="1.5"
+                     HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,-6,0,0" Tag="Top"
+                     Cursor="Cross" MouseLeftButtonDown="Anchor_MouseLeftButtonDown" ToolTip="拖拽连线（Top）"/>
+            <Ellipse x:Name="AnchorBottom" Width="11" Height="11" Fill="{DynamicResource Theme.Accent}"
+                     Stroke="#FFFFFF" StrokeThickness="1.5"
+                     HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,-6" Tag="Bottom"
+                     Cursor="Cross" MouseLeftButtonDown="Anchor_MouseLeftButtonDown" ToolTip="拖拽连线（Bottom）"/>
+            <Ellipse x:Name="AnchorLeft" Width="11" Height="11" Fill="{DynamicResource Theme.Accent}"
+                     Stroke="#FFFFFF" StrokeThickness="1.5"
+                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="-6,0,0,0" Tag="Left"
+                     Cursor="Cross" MouseLeftButtonDown="Anchor_MouseLeftButtonDown" ToolTip="拖拽连线（Left）"/>
+            <Ellipse x:Name="AnchorRight" Width="11" Height="11" Fill="{DynamicResource Theme.Accent}"
+                     Stroke="#FFFFFF" StrokeThickness="1.5"
+                     HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,-6,0" Tag="Right"
+                     Cursor="Cross" MouseLeftButtonDown="Anchor_MouseLeftButtonDown" ToolTip="拖拽连线（Right）"/>
+        </Grid>
+
+        <!-- 右下角缩放柄 -->
+        <Thumb x:Name="ResizeThumb" Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+               Cursor="SizeNWSE" DragStarted="ResizeThumb_DragStarted" DragDelta="ResizeThumb_DragDelta"
+               DragCompleted="ResizeThumb_DragCompleted" ToolTip="拖动调整节点大小">
+            <Thumb.Template>
+                <ControlTemplate TargetType="Thumb">
+                    <Grid Background="Transparent">
+                        <Path Data="M10,0 L10,10 L0,10 Z" Fill="{DynamicResource Theme.StatusFg}" Width="10" Height="10"
+                              Stretch="Fill" HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                    </Grid>
+                </ControlTemplate>
+            </Thumb.Template>
+        </Thumb>
+
+        <!-- 节点样式面板 -->
+        <Popup x:Name="StylePopup" StaysOpen="False" AllowsTransparency="True" PopupAnimation="Fade"
+               Placement="Bottom">
+            <Border Background="{DynamicResource Theme.PanelBg}" BorderBrush="{DynamicResource Theme.PanelBorder}"
+                    BorderThickness="1" CornerRadius="8" Padding="10,8,10,10" Width="304" Margin="0,4,0,0">
+                <ScrollViewer MaxHeight="560" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <TextBlock Text="节点样式" FontSize="12" FontWeight="SemiBold"
+                               Foreground="{DynamicResource Theme.TitleFg}"/>
+
+                    <!-- 标题 -->
+                    <TextBlock Text="标题" Style="{StaticResource PopupLabel}" FontWeight="SemiBold"/>
+                    <StackPanel Orientation="Horizontal">
+                        <ComboBox x:Name="TitleFontCombo" IsEditable="True" MaxDropDownHeight="240" Width="176"
+                                  Style="{StaticResource PopupCombo}"
+                                  SelectionChanged="TitleFontCombo_SelectionChanged"
+                                  LostKeyboardFocus="TitleFontCombo_LostKeyboardFocus"/>
+                        <ComboBox x:Name="TitleSizeCombo" IsEditable="True" Width="98" Margin="6,0,0,0"
+                                  Style="{StaticResource PopupCombo}"
+                                  SelectionChanged="TitleSizeCombo_SelectionChanged"
+                                  LostKeyboardFocus="TitleSizeCombo_LostKeyboardFocus"/>
+                    </StackPanel>
+                    <WrapPanel x:Name="TitleColorSwatches" Orientation="Horizontal" Margin="0,6,0,0"/>
+                    <TextBox x:Name="TitleHexBox" Margin="0,2,0,0" Style="{StaticResource PopupField}"
+                             Padding="4,2" VerticalContentAlignment="Center"
+                             LostKeyboardFocus="TitleHexBox_LostKeyboardFocus"
+                             KeyDown="TitleHexBox_KeyDown"
+                             ToolTip="标题颜色，格式 #RRGGBB"/>
+
+                    <Separator Margin="0,10,0,2" Background="{DynamicResource Theme.Divider}"/>
+
+                    <!-- 正文 -->
+                    <TextBlock Text="正文" Style="{StaticResource PopupLabel}" FontWeight="SemiBold"/>
+                    <ComboBox x:Name="FontCombo" IsEditable="True" MaxDropDownHeight="240"
+                              Style="{StaticResource PopupCombo}"
+                              SelectionChanged="FontCombo_SelectionChanged"
+                              LostKeyboardFocus="FontCombo_LostKeyboardFocus"/>
+
+                    <TextBlock Text="字号" Style="{StaticResource PopupLabel}"/>
+                    <ComboBox x:Name="SizeCombo" IsEditable="True" Style="{StaticResource PopupCombo}"
+                              SelectionChanged="SizeCombo_SelectionChanged"
+                              LostKeyboardFocus="SizeCombo_LostKeyboardFocus"/>
+
+                    <TextBlock Text="文字颜色" Style="{StaticResource PopupLabel}"/>
+                    <WrapPanel x:Name="ColorSwatches" Orientation="Horizontal"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                        <TextBox x:Name="HexBox" Width="104" Style="{StaticResource PopupField}"
+                                 Padding="4,2" VerticalContentAlignment="Center"/>
+                        <Button Content="应用色值" Style="{StaticResource ChipButton}" Margin="6,0,0,0"
+                                Click="ApplyHex_Click"/>
+                    </StackPanel>
+
+                    <Separator Margin="0,10,0,2" Background="{DynamicResource Theme.Divider}"/>
+                    <TextBlock Text="背景图片（PNG / JPG / GIF / SVG）" Style="{StaticResource PopupLabel}"/>
+                    <StackPanel Orientation="Horizontal">
+                        <Button Content="选择图片…" Style="{StaticResource ChipButton}" Margin="0"
+                                Click="PickBackground_Click"/>
+                        <Button Content="清除" Style="{StaticResource ChipButton}"
+                                Click="ClearBackground_Click"/>
+                    </StackPanel>
+                    <TextBlock x:Name="BackgroundInfo" Text="未设置背景图片" FontSize="11" Margin="0,5,0,0"
+                               TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Theme.StatusFg}"/>
+
+                    <TextBlock Text="背景遮罩（越大文字越清楚）" Style="{StaticResource PopupLabel}"/>
+                    <Slider x:Name="OverlaySlider" Minimum="0" Maximum="0.9" Value="0.35"
+                            TickFrequency="0.1" IsSnapToTickEnabled="False"
+                            ValueChanged="OverlaySlider_ValueChanged"/>
+
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0" HorizontalAlignment="Right">
+                        <Button Content="恢复默认" Style="{StaticResource ChipButton}" Margin="0"
+                                Click="ResetStyle_Click"/>
+                    </StackPanel>
+                </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Popup>
+
+        <Border x:Name="SelectionGlow" BorderBrush="{DynamicResource Theme.Accent}" BorderThickness="2"
+                CornerRadius="8" IsHitTestVisible="False" Visibility="Collapsed"/>
+    </Grid>
+</UserControl>

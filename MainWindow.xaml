@@ -1,0 +1,100 @@
+<Window x:Class="MultiCards.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="MultiCards — 节点画布编辑器" Height="900" Width="1440"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource Theme.WindowBg}"
+        KeyDown="Window_KeyDown">
+    <Window.Resources>
+        <Style x:Key="ToolButton" TargetType="Button">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="{DynamicResource Theme.BtnFg}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Padding" Value="10,4"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Background" Value="{DynamicResource Theme.BtnBg}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource Theme.BtnBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.BtnHoverBg}"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Theme.BtnHoverBorder}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.BtnPressBg}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="ToolDivider" TargetType="Border">
+            <Setter Property="Width" Value="1"/>
+            <Setter Property="Background" Value="{DynamicResource Theme.Divider}"/>
+            <Setter Property="Margin" Value="2,2,8,2"/>
+        </Style>
+    </Window.Resources>
+
+    <DockPanel>
+        <!-- 工具栏 -->
+        <Border DockPanel.Dock="Top" Background="{DynamicResource Theme.ToolbarBg}"
+                BorderBrush="{DynamicResource Theme.ToolbarBorder}" BorderThickness="0,0,0,1" Padding="8,6">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Right" x:Name="ZoomText" Text="缩放 100%" VerticalAlignment="Center"
+                           Foreground="{DynamicResource Theme.StatusFg}" FontSize="12" Margin="10,0,4,0"/>
+                <TextBlock DockPanel.Dock="Right" x:Name="StatusText" VerticalAlignment="Center" Margin="10,0,0,0"
+                           MaxWidth="330" TextTrimming="CharacterEllipsis" FontSize="12"
+                           Foreground="{DynamicResource Theme.StatusFg}"/>
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button Content="新建工程" Style="{StaticResource ToolButton}" Click="NewProject_Click"/>
+                    <Button Content="打开工程" Style="{StaticResource ToolButton}" Click="OpenProject_Click"/>
+                    <Button Content="保存" Style="{StaticResource ToolButton}" Click="Save_Click"/>
+                    <Button Content="另存为" Style="{StaticResource ToolButton}" Click="SaveAs_Click"/>
+                    <Border Style="{StaticResource ToolDivider}"/>
+                    <Button Content="+ Web 节点" Style="{StaticResource ToolButton}" Click="AddWebNode_Click"/>
+                    <Button Content="+ 文本节点" Style="{StaticResource ToolButton}" Click="AddTextNode_Click"/>
+                    <Button Content="+ Markdown 节点" Style="{StaticResource ToolButton}" Click="AddMarkdownNode_Click"/>
+                    <Border Style="{StaticResource ToolDivider}"/>
+                    <Button Content="适应视图" Style="{StaticResource ToolButton}" Click="FitView_Click"/>
+                    <Button Content="100%" Style="{StaticResource ToolButton}" Click="ResetZoom_Click"/>
+                    <Border Style="{StaticResource ToolDivider}"/>
+                    <TextBlock Text="皮肤" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,0"
+                               Foreground="{DynamicResource Theme.StatusFg}"/>
+                    <ComboBox x:Name="SkinCombo" Width="118" Height="26" FontSize="12" VerticalContentAlignment="Center"
+                              DisplayMemberPath="Name" SelectionChanged="SkinCombo_SelectionChanged"
+                              ToolTip="切换工程皮肤（会随工程一起保存）"/>
+                </StackPanel>
+            </DockPanel>
+        </Border>
+
+        <!-- 画布视口 -->
+        <Border x:Name="Viewport" Background="{DynamicResource Theme.Canvas}" ClipToBounds="True" Focusable="True"
+                MouseLeftButtonDown="Viewport_MouseLeftButtonDown"
+                MouseLeftButtonUp="Viewport_MouseLeftButtonUp"
+                MouseMove="Viewport_MouseMove"
+                MouseWheel="Viewport_MouseWheel"
+                MouseRightButtonUp="Viewport_MouseRightButtonUp"
+                SizeChanged="Viewport_SizeChanged">
+            <Canvas x:Name="WorldCanvas" Background="Transparent" Width="6000" Height="4500"
+                    HorizontalAlignment="Left" VerticalAlignment="Top">
+                <Canvas.RenderTransform>
+                    <TransformGroup>
+                        <ScaleTransform x:Name="WorldScale" ScaleX="1" ScaleY="1"/>
+                        <TranslateTransform x:Name="WorldTranslate" X="60" Y="60"/>
+                    </TransformGroup>
+                </Canvas.RenderTransform>
+                <Canvas x:Name="LinkCanvas" Width="6000" Height="4500"/>
+                <Canvas x:Name="NodeLayer" Width="6000" Height="4500"/>
+                <Canvas x:Name="GhostCanvas" Width="6000" Height="4500" IsHitTestVisible="False"/>
+            </Canvas>
+        </Border>
+    </DockPanel>
+</Window>

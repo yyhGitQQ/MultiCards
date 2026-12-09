@@ -1,0 +1,15 @@
+# 统一换行符：仓库内按 LF 存储，工作区按平台自动还原
+* text=auto
+*.cs   text eol=crlf
+*.xaml text eol=crlf
+*.csproj text eol=crlf
+*.slnx text eol=crlf
+*.md   text eol=lf
+.gitignore text eol=lf
+.gitattributes text eol=lf
+
+# 二进制文件不做换行转换与合并
+*.png binary
+*.jpg binary
+*.ico binary
+*.db  binary

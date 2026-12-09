@@ -1,0 +1,43 @@
+# 编译产物
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+*.user
+*.suo
+*.cache
+*.pdb
+*.log
+
+# Visual Studio / Rider / VS Code
+.vs/
+.idea/
+.vscode/
+*.DotSettings.user
+
+# .NET
+project.lock.json
+*.nuget.props
+*.nuget.targets
+artifacts/
+BenchmarkDotNet.Artifacts/
+
+# 微软/系统
+Thumbs.db
+desktop.ini
+[Dd]esktop.ini
+*.swp
+*~
+
+# 工程数据（每个工程的 db 及其 WAL 临时文件，不进仓库）
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# 本地临时测试工程
+*.tmp
+temp/

@@ -1,0 +1,184 @@
+# MultiCards — 节点式浏览器画布编辑器
+
+按 `requirements.md` 实现的 Windows 桌面图编辑器：画布上可放置 Web / 文本 / Markdown 三类节点，节点之间可任意连线，
+整个工程（含附件二进制）保存在单个 SQLite 文件里，复制 db 即可迁移。
+
+## 运行
+
+```powershell
+dotnet build
+dotnet run
+```
+
+要求：.NET 8 桌面运行时 + WebView2 运行时（Win10/11 一般已自带 Edge WebView2）。
+首次启动会在 `%LOCALAPPDATA%\MultiCards\Projects\未命名工程.db` 自动建一个空工程，
+也可以在工具栏「新建工程 / 打开工程 / 另存为」里指定任意位置。
+
+## 技术栈
+
+| 层 | 选型 |
+| --- | --- |
+| UI | WPF (net8.0-windows) |
+| Web 渲染 | Microsoft.Web.WebView2 |
+| 数据库 | Microsoft.Data.Sqlite（WAL） |
+| Markdown | Markdig（渲染后交给 WebView2 预览） |
+| 附件 | BLOB 存入 SQLite，懒加载 |
+| SVG 光栅化 | Svg.Skia（WPF 不认 SVG，文本节点背景靠它转位图） |
+
+## 代码结构
+
+```
+MultiCards.csproj
+App.xaml(.cs)                 入口
+MainWindow.xaml(.cs)          工具栏、画布、平移缩放、连线绘制与生命周期调度
+Controls/NodeView.xaml(.cs)   单个节点：标题栏、内容区、锚点、缩放柄、附件面板
+Models/Models.cs              GraphNode / GraphLink / NodeAttachment / GraphNodeRuntime
+Data/Database.cs              SQLite 表结构、仓储、事务保存、附件懒加载
+Services/WebViewManager.cs    WebView2 懒加载 + LRU 回收 + attachment:// 拦截
+Services/Debouncer.cs         防抖保存
+Services/MimeTypes.cs         MIME 推断与大小格式化
+Services/Themes.cs            皮肤目录（浅色/深色/赛博朋克/终端绿/羊皮纸）与资源注入
+Services/NodeImages.cs        背景图加载：位图解码 + SVG 光栅化 + 遮罩合成
+```
+
+## 已实现的功能
+
+**画布（FR-01）**：拖动节点、选中节点/连线、右下角缩放柄改尺寸、四向锚点（Top/Bottom/Left/Right）、
+从锚点拖出连线并吸附到最近锚点、任意节点间连线（不限父子/同级/跨分支、可多条、可双向）、
+选中连线按 Delete 删除、拖动空白平移、Ctrl+滚轮缩放（20%–250%）、滚轮纵向平移、适应视图 / 100%。
+
+节点坐标可以是负数：适应视图后内容居中，视口左上角对应的世界坐标通常是负值，所以拖动与新建都不做 0 下限夹取；
+负坐标的节点照常渲染、照常命中。若某张卡片被拖到视野外，点「适应视图」即可按所有节点的包围盒重新框回。
+
+**子卡片收起 / 展开**：卡片标题栏上的 `⊟` / `⊞N` 按钮。子卡片指顺着连线箭头方向（本节点为起点）能到达的所有下游节点，
+递归计算——孙节点也算。收起时下游卡片与相关连线一起隐藏，按钮变成 `⊞N` 并高亮显示被藏起来的数量；
+展开即恢复。状态存进 `graph_node.children_collapsed`，重开工程保持；隐藏的卡片不参与「适应视图」取景，
+删除节点/连线或新建节点时会重新计算隐藏关系，环状连线不会把自己藏起来。
+
+**节点类型（FR-02）**：Web（WebView2 + 地址栏）、文本（纯文本编辑）、Markdown（源码 + 右侧实时预览）。
+Web 节点支持 http/https/file:// 本地 html；地址栏跳转、页内点链接、target=_blank 都只改运行时地址。
+
+**运行时规则（FR-03）**：`GraphNode`（持久）与 `GraphNodeRuntime`（当前地址、附件元信息、WebView 引用）分离；
+`CurrentWebAddress != Node.Url` 时标题栏亮橙色脏标记；WebView2 进入视口才创建，折叠/移出视口/超限回收；
+同时存活上限 20（`WebViewManager.MaxLiveViews`）；拖动节点、拖拽缩放时临时隐藏 WebView 以避免 HWND 遮挡。
+
+**内容编辑（FR-04）**：500ms 防抖写库；Markdown 300ms 防抖刷新预览。
+
+**附件（FR-05）**：任意数量、单文件上限 50MB；只加载元信息，打开/另存时才读 BLOB；
+删除节点级联删除附件；`attachment://{nodeId}/{attachmentId}` 由 WebView2 拦截返回字节流，
+服务端再按 `id + node_id` 双条件查询，越权请求返回 403（`attachment://{attachmentId}` 简写也支持）。
+顶层导航到 `attachment://` 时 Chromium 不允许，程序会透明地换成等价的虚拟 https 主机，链接依然可点开。
+
+**工程持久化（FR-06）**：project / graph_node / graph_link / node_attachment 四张表，WAL 模式，
+打开工程只读元信息，保存用单事务批量写入并清理孤儿行；临时浏览地址不落库，重开恢复基准地址。
+另存为使用 SQLite Backup API，复制出的 db 文件含全部附件。
+
+**本地文件（FR-07）**：`file://` 页面正常加载（附带 `--allow-file-access-from-files`），
+页面里用 `attachment://` 引用同节点附件；已验证本地 html 内 `<img src="attachment://...">` 可正常显示。
+
+**UI 交互（FR-08）**：空白右键新建三种节点；节点右键 / 标题栏右键可加附件、存址、删除节点；
+标题栏显示标题（双击重命名）与状态标记；附件面板含 添加/打开/另存为/复制链接/删除；
+工具栏含新建、打开、保存、另存为、新建三类节点、适应视图、100%。
+
+**性能（FR-09）**：视口外自动释放、附件二进制懒加载、防抖 + 批量事务。
+
+未实现：FR-10 导出（需求里标注为可选、低优先级）；撤销/重做（需求标注可选）。
+
+## 皮肤与节点样式
+
+**皮肤（5 套）**：浅色、深色、赛博朋克、终端绿、羊皮纸。工具栏「皮肤」下拉切换，立即生效并写入工程库
+（`project.skin`），换机器打开同一 db 保持同一皮肤。皮肤覆盖窗口、工具栏、按钮、画布底纹（赛博朋克与终端绿带网格）、
+节点外壳与标题栏、文本区、强调色、连线色、Markdown 预览配色。
+
+**节点字体**：文本 / Markdown 节点标题栏的「Aa」按钮打开样式面板，里面分成两组——**标题**和**正文**，
+互不影响：
+
+- 标题：字体（系统字体下拉，也可手输）、字号 8–22、颜色（8 个预设色块 + `#RRGGBB`）
+- 正文：字体、字号 8–96、字色（12 个预设色块 + `#RRGGBB`）
+- 背景图片：PNG / JPG / GIF / BMP / WebP / SVG，20MB 上限
+- 背景遮罩：0–0.9 滑杆，越大文字越清楚
+
+标题字号上限压到 22 是因为标题栏固定 30px 高，再大就会被裁切；标题默认仍是 12px 半粗 + 皮肤标题色。
+字体留空（或填成与皮肤默认字体相同的值）表示跟随皮肤，换皮肤时会一起变。
+
+样式按节点保存到 `graph_node` 的
+`font_family / font_size / font_color / title_font_family / title_font_size / title_color / bg_attachment_id / bg_overlay` 列，
+打开旧库时自动 `ALTER TABLE` 补列，旧数据不受影响。
+
+样式面板里的可编辑下拉与滚动条都自绘了模板：系统 Aero2 模板把输入区和滚动条写死成白色，在深色/赛博朋克皮肤下会露白。
+
+**背景图的实现差异**：Markdown 预览由 Chromium 渲染，SVG 直接作为 CSS `background-image` 内嵌 data URI；
+文本节点的编辑器是 WPF `RichTextBox`，WPF 本身不支持 SVG，所以用 Svg.Skia 先把矢量图光栅化成长边 1200px 的位图，
+再叠半透明遮罩合成 `DrawingBrush`。预览里的 SVG 保持矢量（缩放不糊），编辑器里是位图。
+背景图本身存成该节点的附件（`node_attachment` BLOB），所以工程依然是一个 db 文件；在附件面板里删掉它，背景会自动解除引用。
+
+## 正文插入图片
+
+文本节点和 Markdown 节点的标题栏都有「图」按钮（Web 节点没有），点它选一张本地图片就会插到当前光标处：
+PNG / JPG / GIF / BMP / WebP，20MB 上限。图片存成该节点的附件（`node_attachment` BLOB），工程照样只有一个 db 文件。
+
+- **文本节点**：编辑器是 `RichTextBox`，图片是行内元素（`InlineUIContainer`），插在光标处，**和文字并排**：
+  光标在行首时图片独占一行，光标在文字中间时文字在图片左右两侧流动。
+- **拖放插图**：直接把图片文件从资源管理器拖进正文（文本节点或 Markdown 源码区）即可插入，支持多选；
+  也能拖网页里的图片（位图数据）进来。超过 20MB 的文件会被跳过并在状态栏提示。
+- **改大小**：鼠标移到正文图片上，右下角会出现一个方块手柄，拖它按原图比例缩放，最大到「节点宽 - 40」，松手立刻写库。
+- **Markdown 节点**：源码里插入 `![文件名](attachment://<附件id>)`，右侧预览把 `attachment://` 换成 data URI 渲染，
+  所以预览是离线的，不依赖自定义协议，也不会因为切节点而闪白。预览里的图片统一 `max-width:100%`，随卡片宽度自适应。
+- 粘贴板里的图片（Ctrl+V）会自动编码成 PNG 落库，同样跟着工程走。
+
+**正文内容怎么存**：正文始终是可读纯文本，文字和图片按出现顺序拼接，图片写成 `[[img:<附件id>]]`，
+存过尺寸的写成 `[[img:<附件id>|w=265|h=155]]`（逻辑像素）。打开工程时按正则逐行解析，命中占位就重建图片元素并按记录恢复大小。
+选这个格式而不是 XAML/RTF，是因为实测 `XamlWriter.Save` 会把 `InlineUIContainer` 写成裸 `<Image>`
+塞进段落，重新加载拿不到图片；RTF 不支持内嵌位图。纯文本格式的好处是旧库零迁移、内容能被外部工具直接查看。
+
+附件被删掉后，正文里的那张图会变成红色提示「［图片附件缺失：id］」，不会静默丢内容。
+
+## WebView2 与拖动 / 平移
+
+WebView2 在 WPF 里是个 HWND（`HwndHost`），两件事跟普通控件不一样：
+
+1. 父容器 `Visibility=Collapsed` **不会**让它消失，HWND 还留在屏幕原处；
+2. 卡片移动（改 `Canvas.Left/Top`）或画布平移/缩放（`RenderTransform`）时，HWND 的屏幕坐标不跟手。
+
+表现就是：拖 Markdown 卡片时，右侧预览会脱离卡片、留在原地。现在统一处理成——拖动、平移、缩放期间把 WebView
+从可视树里摘下来（格子里的提示文本换成「拖动中，预览暂时隐藏」），等交互结束（视口 120ms 防抖后）再挂回去并重新 `UpdateLayout()`，
+HWND 落在新位置。摘挂不销毁控制器，页面状态还在，只是要重新对齐坐标。
+
+1. 需求 DDL 里 `graph_link.project_id` 的外键写成了 `REFERENCES graph_node(id)`，这会让所有连线写入报
+   `FOREIGN KEY constraint failed`。实现改为 `REFERENCES project(id)`，并对旧库做了自动迁移
+   （检测到错误外键时重建 graph_link 表，数据保留）。
+2. `attachment://` 顶层导航会被 Chromium 拒绝，因此做了上述虚拟主机映射；资源引用仍然走原生 `attachment://`。
+
+## 日志与故障排查
+
+运行日志：`%LOCALAPPDATA%\MultiCards\logs\app.log`（启动时覆盖写入）。
+
+WebView2 初始化做了三级降级，任何一级失败都会写日志并继续尝试下一级，不再让异常冒到 UI 线程：
+
+1. 自定义协议环境 + `%LOCALAPPDATA%\MultiCards\WebView2` 数据目录；
+2. 去掉自定义协议注册（本机 WebView2 1.0.3351.48 / 运行时 148 上 `CoreWebView2EnvironmentOptions.CustomSchemeRegistrations`
+   返回 null，此时 `attachment://` 只靠 `WebResourceRequested` 过滤，功能不受影响）；
+3. 换到 `%TEMP%\MultiCards.WebView2\{pid}` 数据目录重试，最后退回系统默认环境。
+
+全部失败时节点里会直接显示失败原因和日志路径，而不是白屏。
+
+## 验收自测记录
+
+用临时工程做过以下自动化/人工验证：
+
+- 复制 db（另存为）后重新打开：节点、连线、附件（含 BLOB）都在。
+- 页内跳转只改运行时地址，`graph_node.url` 不变；点「存址」才写库，点「回退」只导航。
+- 三点连线：Web->Markdown、Web->Text、Text->Markdown 任意锚点均成功。
+- 折叠 Web 节点：存活 WebView 2 -> 1；展开后 1 -> 2，高度恢复 330。
+- 打开工程时附件元信息 `Data` 全为 null；按附件 ID + 节点 ID 查询才拿到字节。
+- 跨节点读取 `attachment://{otherNode}/{attachmentId}` 被拒（`img` 加载失败）。
+- Markdown 源码修改后右侧预览同步渲染（含表格）。
+- 本地 `file://` html 通过 `attachment://` 引用图片成功加载。
+- 把 `MaxLiveViews` 压到 3 并创建 5 个 Web 节点：存活数稳定为 3，被回收节点显示回收提示。
+- 正文插图：文本节点写入 `[[img:<id>]]`、Markdown 写入 `![alt](attachment://<id>)`，重开工程后两者都能渲染出同一张图
+  （见 `screenshot-inline-image.png`）。
+- 行内混排：同一段写成「左边文字［图］右边文字」，重开后元素顺序仍为 文字→图→文字，图片按 `|w=|h=` 恢复尺寸
+  （见 `screenshot-inline-resize.png`，状态栏「图片已缩放：265×155」）。
+- 拖放插图：把图片文件拖到正文光标处，段落数不变、内容末尾追加新的 `[[img:<新id>]]`。
+- 拖动 Markdown 卡片：拖动中预览显示「拖动中，预览暂时隐藏」，松手后预览回到卡片内部
+  （见 `screenshot-drag-preview-hidden.png`）；画布平移、缩放同理。

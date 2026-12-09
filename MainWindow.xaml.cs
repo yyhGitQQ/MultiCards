@@ -1,0 +1,1316 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using Microsoft.Win32;
+using MultiCards.Controls;
+using MultiCards.Data;
+using MultiCards.Models;
+using MultiCards.Services;
+using IOPath = System.IO.Path;
+using Path = System.Windows.Shapes.Path;
+
+namespace MultiCards;
+
+public partial class MainWindow : Window
+{
+    private sealed class LinkVisual
+    {
+        public required Path Hit { get; init; }
+        public required Path Line { get; init; }
+        public required Polygon Arrow { get; init; }
+    }
+
+    private static readonly string[] AnchorSides = { "Left", "Right", "Top", "Bottom" };
+
+    private static Brush LinkBrush => ThemeManager.Current.Link;
+    private static Brush LinkSelectedBrush => ThemeManager.Current.LinkSelected;
+
+    private readonly Dictionary<string, NodeView> _nodeViews = new(StringComparer.Ordinal);
+    private readonly List<GraphLink> _links = new();
+    private readonly Dictionary<string, LinkVisual> _linkVisuals = new(StringComparer.Ordinal);
+    private readonly HashSet<GraphNode> _pendingGeometry = new();
+
+    private readonly Debouncer _geometryDebouncer;
+    private readonly Debouncer _viewportDebouncer;
+
+    private Database? _db;
+
+    private double _zoom = 1;
+    private NodeView? _selectedNode;
+    private string? _selectedLinkId;
+
+    private bool _isPanning;
+    private Point _panStartScreen;
+    private Point _panStartOffset;
+
+    private NodeView? _dragNode;
+    private Point _dragStartWorld;
+    private Point _dragStartNodePos;
+
+    private bool _isLinkDrag;
+    private bool _suppressSkinEvent;
+    private NodeView? _linkSourceNode;
+    private string _linkSourceAnchor = "Right";
+    private Path? _ghostPath;
+
+    public WebViewManager WebViews { get; }
+
+    public double Zoom => _zoom;
+    public Database Db => _db ?? throw new InvalidOperationException("尚未打开工程。");
+    public bool HasProject => _db != null;
+
+    public MainWindow()
+    {
+        // 先落地默认皮肤，XAML 里的 DynamicResource 才有值
+        ThemeManager.Apply(ThemeManager.Default);
+
+        InitializeComponent();
+
+        foreach (var skin in ThemeManager.All) SkinCombo.Items.Add(skin);
+        SkinCombo.SelectedItem = ThemeManager.Current;
+
+        var dataRoot = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiCards");
+        WebViews = new WebViewManager(IOPath.Combine(dataRoot, "WebView2"));
+        WebViews.AttachmentLoader = (nodeId, attachmentId) => _db?.LoadAttachmentData(attachmentId, nodeId);
+        WebViews.AddressChanged += OnWebAddressChanged;
+        WebViews.Evicted += OnWebViewEvicted;
+        WebViews.ViewFailed += OnWebViewFailed;
+
+        _geometryDebouncer = new Debouncer(TimeSpan.FromMilliseconds(400), FlushGeometry);
+        _viewportDebouncer = new Debouncer(TimeSpan.FromMilliseconds(120), UpdateViewportStates);
+
+        Loaded += MainWindow_Loaded;
+        Closing += MainWindow_Closing;
+
+        SetStatus("启动中…");
+    }
+
+    #region 启动 / 工程生命周期
+
+    private static string DataRoot =>
+        IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiCards");
+
+    private static string LastProjectFile => IOPath.Combine(DataRoot, "last-project.txt");
+
+    private void MainWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        var last = TryReadLastProject();
+        if (last != null)
+        {
+            LoadProject(last);
+            return;
+        }
+
+        var defaultPath = IOPath.Combine(DataRoot, "Projects", "未命名工程.db");
+        try
+        {
+            var db = Database.Create(defaultPath);
+            db.Dispose();
+            LoadProject(defaultPath);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("创建默认工程失败：" + ex.Message, "MultiCards", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private static string? TryReadLastProject()
+    {
+        try
+        {
+            if (!File.Exists(LastProjectFile)) return null;
+            var path = File.ReadAllText(LastProjectFile).Trim();
+            return !string.IsNullOrEmpty(path) && File.Exists(path) ? path : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static void WriteLastProject(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(DataRoot);
+            File.WriteAllText(LastProjectFile, path);
+        }
+        catch
+        {
+            // 忽略
+        }
+    }
+
+    private void LoadProject(string path)
+    {
+        Database db;
+        try
+        {
+            db = Database.Open(path);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("打开工程失败：" + ex.Message, "MultiCards", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
+        }
+
+        CloseProject();
+
+        _db = db;
+        Title = $"MultiCards — {IOPath.GetFileName(path)}  ({path})";
+
+        ApplySkin(ThemeManager.Find(_db.LoadSkin()) ?? ThemeManager.Default, persist: false);
+
+        foreach (var node in _db.LoadNodes())
+        {
+            node.ProjectId = _db.ProjectId;
+            AttachNode(node);
+        }
+
+        foreach (var link in _db.LoadLinks()) _links.Add(link);
+
+        RebuildLinks();
+        RefreshChildVisibility();
+        ApplyTransform();
+        WriteLastProject(path);
+        SetStatus($"已打开：{IOPath.GetFileName(path)}  节点 {_nodeViews.Count}  连线 {_links.Count}");
+
+        Dispatcher.BeginInvoke(new Action(UpdateViewportStates), DispatcherPriority.Loaded);
+    }
+
+    private void CloseProject()
+    {
+        foreach (var view in _nodeViews.Values.ToList()) view.Deactivate();
+
+        _nodeViews.Clear();
+        _links.Clear();
+        NodeLayer.Children.Clear();
+        LinkCanvas.Children.Clear();
+        GhostCanvas.Children.Clear();
+        _linkVisuals.Clear();
+        _pendingGeometry.Clear();
+        _selectedNode = null;
+        _selectedLinkId = null;
+        _isLinkDrag = false;
+        _dragNode = null;
+        _isPanning = false;
+
+        WebViews.ReleaseAll();
+        _db?.Dispose();
+        _db = null;
+    }
+
+    private void NewProject_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog
+        {
+            Title = "新建工程",
+            Filter = "MultiCards 工程 (*.db)|*.db|所有文件 (*.*)|*.*",
+            FileName = "新建工程.db",
+            InitialDirectory = Directory.Exists(IOPath.Combine(DataRoot, "Projects"))
+                ? IOPath.Combine(DataRoot, "Projects")
+                : DataRoot
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            var db = Database.Create(dialog.FileName);
+            db.Dispose();
+            LoadProject(dialog.FileName);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("新建工程失败：" + ex.Message, "MultiCards", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void OpenProject_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog
+        {
+            Title = "打开工程",
+            Filter = "MultiCards 工程 (*.db;*.mcards)|*.db;*.mcards|所有文件 (*.*)|*.*"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        LoadProject(dialog.FileName);
+    }
+
+    private void Save_Click(object sender, RoutedEventArgs e) => SaveAll();
+
+    private void SaveAs_Click(object sender, RoutedEventArgs e)
+    {
+        if (!HasProject) return;
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "工程另存为",
+            Filter = "MultiCards 工程 (*.db)|*.db|所有文件 (*.*)|*.*",
+            FileName = IOPath.GetFileName(_db!.FilePath)
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        var target = IOPath.GetFullPath(dialog.FileName);
+        if (string.Equals(target, IOPath.GetFullPath(_db.FilePath), StringComparison.OrdinalIgnoreCase))
+        {
+            SaveAll();
+            return;
+        }
+
+        try
+        {
+            SaveAll();
+            _db.BackupTo(target);
+            LoadProject(target);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("另存失败：" + ex.Message, "MultiCards", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void SaveAll()
+    {
+        if (!HasProject) return;
+
+        foreach (var view in _nodeViews.Values) view.FlushPending();
+        _geometryDebouncer.Cancel();
+        _pendingGeometry.Clear();
+
+        try
+        {
+            _db!.SaveGraph(_nodeViews.Values.Select(v => v.Node).ToList(), _links);
+            SetStatus("已保存：" + IOPath.GetFileName(_db.FilePath));
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("保存失败：" + ex.Message, "MultiCards", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        try
+        {
+            SaveAll();
+        }
+        catch
+        {
+            // 关闭时忽略
+        }
+        WebViews.Dispose();
+        _db?.Dispose();
+        _db = null;
+    }
+
+    #endregion
+
+    #region 节点创建与持久化回调
+
+    private void AddWebNode_Click(object sender, RoutedEventArgs e) => CreateNode(NodeKind.Web);
+    private void AddTextNode_Click(object sender, RoutedEventArgs e) => CreateNode(NodeKind.Text);
+    private void AddMarkdownNode_Click(object sender, RoutedEventArgs e) => CreateNode(NodeKind.Markdown);
+
+    private void CreateNode(NodeKind kind, Point? position = null)
+    {
+        if (!HasProject) return;
+
+        var width = kind == NodeKind.Web ? 440 : 360;
+        var height = kind == NodeKind.Web ? 330 : 300;
+
+        var pos = position ?? NextNodePosition(width, height);
+        var index = _nodeViews.Count + 1;
+
+        var node = new GraphNode
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            ProjectId = _db!.ProjectId,
+            X = pos.X,
+            Y = pos.Y,
+            Width = width,
+            Height = height,
+            Title = kind switch
+            {
+                NodeKind.Web => $"Web 节点 {index}",
+                NodeKind.Markdown => $"Markdown 节点 {index}",
+                _ => $"文本节点 {index}"
+            },
+            NodeKind = kind,
+            Url = kind == NodeKind.Web ? "https://example.com" : null,
+            Content = kind switch
+            {
+                NodeKind.Markdown => "# 新节点\n\n在这里写 **Markdown**，右侧实时预览。\n\n- 支持表格、代码块\n- 内容修改后 500ms 防抖写入数据库\n",
+                NodeKind.Text => "",
+                _ => null
+            },
+            IsCollapsed = false
+        };
+
+        _db.UpsertNode(node);
+        var view = AttachNode(node);
+        SelectNode(view);
+        RefreshChildVisibility();
+        SetStatus($"新建 {node.Title}");
+    }
+
+    private Point NextNodePosition(double width, double height)
+    {
+        var center = new Point(
+            (Viewport.ActualWidth / 2 - WorldTranslate.X) / _zoom,
+            (Viewport.ActualHeight / 2 - WorldTranslate.Y) / _zoom);
+        var offset = (_nodeViews.Count % 8) * 32;
+        return new Point(center.X - width / 2 + offset, center.Y - height / 2 + offset);
+    }
+
+    private NodeView AttachNode(GraphNode node)
+    {
+        var runtime = new GraphNodeRuntime
+        {
+            Node = node,
+            CurrentWebAddress = node.Url ?? ""
+        };
+        runtime.Attachments = _db!.LoadAttachmentMeta(node.Id);
+
+        var view = new NodeView(runtime, this);
+        runtime.View = view;
+
+        Canvas.SetLeft(view, node.X);
+        Canvas.SetTop(view, node.Y);
+        view.ApplyLayoutFromNode();
+        NodeLayer.Children.Add(view);
+
+        _nodeViews[node.Id] = view;
+        return view;
+    }
+
+    public void SaveNodeContent(NodeView view)
+    {
+        if (!HasProject) return;
+        _db!.UpdateNodeContent(view.Node.Id, view.Node.Content);
+    }
+
+    public void SaveNodeTitle(NodeView view)
+    {
+        if (!HasProject) return;
+        _db!.UpdateNodeTitle(view.Node.Id, view.Node.Title);
+    }
+
+    public void SaveNodeUrl(NodeView view)
+    {
+        if (!HasProject) return;
+        _db!.UpdateNodeUrl(view.Node.Id, view.Node.Url);
+    }
+
+    public void SaveNodeCollapsed(NodeView view)
+    {
+        if (!HasProject) return;
+        _db!.UpdateNodeCollapsed(view.Node.Id, view.Node.IsCollapsed);
+        SaveNodeGeometryNow(view);
+    }
+
+    /// <summary>节点字体 / 字色 / 背景图变化时写库。</summary>
+    public void SaveNodeStyle(NodeView view)
+    {
+        if (!HasProject) return;
+        try
+        {
+            _db!.UpdateNodeStyle(view.Node);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("保存节点样式失败", ex);
+        }
+    }
+
+    #region 子卡片收起 / 展开
+
+    /// <summary>该节点直接下游（连线箭头发出去的方向）的节点数量。</summary>
+    public int ChildCount(string nodeId)
+        => _links.Count(l => string.Equals(l.SourceNodeId, nodeId, StringComparison.Ordinal));
+
+    public void ToggleChildren(NodeView view)
+    {
+        view.Node.IsChildrenCollapsed = !view.Node.IsChildrenCollapsed;
+        if (HasProject)
+        {
+            try
+            {
+                _db!.UpdateNodeChildrenCollapsed(view.Node.Id, view.Node.IsChildrenCollapsed);
+            }
+            catch (Exception ex)
+            {
+                Log.Error("保存子卡片收起状态失败", ex);
+            }
+        }
+
+        RefreshChildVisibility();
+        SetStatus(view.Node.IsChildrenCollapsed
+            ? $"已收起「{view.Node.Title}」的 {ChildCount(view.Node.Id)} 个子卡片"
+            : $"已展开「{view.Node.Title}」的子卡片");
+    }
+
+    /// <summary>
+    /// 重新计算每个节点该不该显示：被任一收起节点的下游链路覆盖就隐藏，
+    /// 连线两端有一端隐藏也一起隐藏。删除节点/连线、新建节点后都要重新算。
+    /// </summary>
+    public void RefreshChildVisibility()
+    {
+        var owners = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var view in _nodeViews.Values)
+            if (view.Node.IsChildrenCollapsed) owners.Add(view.Node.Id);
+
+        var hidden = new HashSet<string>(StringComparer.Ordinal);
+        var visited = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var owner in owners)
+        {
+            var queue = new Queue<string>();
+            queue.Enqueue(owner);
+            visited.Add(owner);
+
+            while (queue.Count > 0)
+            {
+                var current = queue.Dequeue();
+                foreach (var link in _links)
+                {
+                    if (!string.Equals(link.SourceNodeId, current, StringComparison.Ordinal)) continue;
+
+                    var target = link.TargetNodeId;
+                    if (!visited.Add(target)) continue;
+
+                    hidden.Add(target);
+                    queue.Enqueue(target);
+                }
+            }
+        }
+
+        // 环状连线里自己也可能被算作下游，收起按钮的主人本身始终显示
+        foreach (var owner in owners) hidden.Remove(owner);
+
+        foreach (var view in _nodeViews.Values)
+            view.SetHidden(hidden.Contains(view.Node.Id));
+
+        foreach (var link in _links)
+        {
+            if (!_linkVisuals.TryGetValue(link.Id, out var visual)) continue;
+            var visible = !hidden.Contains(link.SourceNodeId) && !hidden.Contains(link.TargetNodeId);
+            var v = visible ? Visibility.Visible : Visibility.Collapsed;
+            visual.Hit.Visibility = v;
+            visual.Line.Visibility = v;
+            visual.Arrow.Visibility = v;
+        }
+
+        foreach (var view in _nodeViews.Values)
+            if (!hidden.Contains(view.Node.Id)) view.RefreshChildToggle();
+
+        if (_selectedNode != null && hidden.Contains(_selectedNode.Node.Id)) SelectNode(null);
+        if (_selectedLinkId != null && _linkVisuals.TryGetValue(_selectedLinkId, out var sel) &&
+            sel.Hit.Visibility != Visibility.Visible)
+            SelectLink(null);
+
+        UpdateViewportStates();
+    }
+
+    #endregion
+
+    public void SetStatusFor(string message) => SetStatus(message);
+
+    public void SaveNodeGeometry(NodeView view)
+    {
+        if (!HasProject) return;
+        _pendingGeometry.Add(view.Node);
+        _geometryDebouncer.Trigger();
+    }
+
+    public void SaveNodeGeometryNow(NodeView view)
+    {
+        if (!HasProject) return;
+        _pendingGeometry.Remove(view.Node);
+        try
+        {
+            _db!.UpdateNodeGeometry(view.Node);
+        }
+        catch
+        {
+            // 忽略单次写入异常
+        }
+    }
+
+    private void FlushGeometry()
+    {
+        if (!HasProject) return;
+        foreach (var node in _pendingGeometry)
+        {
+            try { _db!.UpdateNodeGeometry(node); } catch { /* 忽略 */ }
+        }
+        _pendingGeometry.Clear();
+    }
+
+    #endregion
+
+    #region 皮肤
+
+    private void SkinCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSkinEvent) return;
+        if (SkinCombo.SelectedItem is not Skin skin) return;
+
+        ApplySkin(skin, persist: true);
+        SetStatus($"皮肤：{skin.Name} — {skin.Description}");
+    }
+
+    private void ApplySkin(Skin skin, bool persist)
+    {
+        _suppressSkinEvent = true;
+        try
+        {
+            ThemeManager.Apply(skin);
+            SkinCombo.SelectedItem = skin;
+        }
+        finally
+        {
+            _suppressSkinEvent = false;
+        }
+
+        foreach (var view in _nodeViews.Values) view.RefreshSkin();
+        UpdateLinkStyles();
+
+        if (persist && HasProject)
+        {
+            try { _db!.SaveSkin(skin.Id); }
+            catch (Exception ex) { Log.Error("保存皮肤失败", ex); }
+        }
+    }
+
+    #endregion
+
+    #region 节点交互（拖动 / 连线 / 选中 / 删除）
+
+    public void SelectNode(NodeView? view)
+    {
+        _selectedNode = view;
+        if (view != null) _selectedLinkId = null;
+
+        foreach (var nodeView in _nodeViews.Values) nodeView.SetSelected(ReferenceEquals(nodeView, view));
+        UpdateLinkStyles();
+
+        if (view != null)
+        {
+            Panel.SetZIndex(view, NodeLayer.Children.Count + 1);
+            view.Focus();
+        }
+    }
+
+    public void BeginNodeDrag(NodeView view, MouseButtonEventArgs e)
+    {
+        SelectNode(view);
+        _dragNode = view;
+        _dragStartWorld = e.GetPosition(WorldCanvas);
+        _dragStartNodePos = new Point(view.Node.X, view.Node.Y);
+        view.SetWebContentVisible(false);
+        WorldCanvas.CaptureMouse();
+    }
+
+    public void BeginLinkDrag(NodeView view, string side, MouseButtonEventArgs e)
+    {
+        _isLinkDrag = true;
+        _linkSourceNode = view;
+        _linkSourceAnchor = side;
+
+        _ghostPath = new Path
+        {
+            Stroke = ThemeManager.Current.Accent,
+            StrokeThickness = 2,
+            StrokeDashArray = new DoubleCollection { 4, 3 },
+            IsHitTestVisible = false
+        };
+        GhostCanvas.Children.Add(_ghostPath);
+        UpdateGhostPath(e.GetPosition(WorldCanvas));
+
+        WorldCanvas.CaptureMouse();
+    }
+
+    private void UpdateGhostPath(Point current)
+    {
+        if (_ghostPath == null || _linkSourceNode == null) return;
+
+        var start = AnchorPoint(_linkSourceNode.Node, _linkSourceAnchor);
+        var figure = new PathFigure { StartPoint = start, IsClosed = false };
+        figure.Segments.Add(new LineSegment(current, true));
+        var geometry = new PathGeometry();
+        geometry.Figures.Add(figure);
+        _ghostPath.Data = geometry;
+    }
+
+    private void CancelLinkDrag()
+    {
+        if (!_isLinkDrag) return;
+        _isLinkDrag = false;
+        _linkSourceNode = null;
+        if (_ghostPath != null)
+        {
+            GhostCanvas.Children.Remove(_ghostPath);
+            _ghostPath = null;
+        }
+        if (Mouse.Captured == WorldCanvas) WorldCanvas.ReleaseMouseCapture();
+    }
+
+    private (NodeView Node, string Side)? FindAnchorAt(Point world, double tolerance)
+    {
+        (NodeView, string)? best = null;
+        var bestDistance = tolerance;
+
+        foreach (var view in _nodeViews.Values)
+        {
+            if (view.Node.IsCollapsed) continue;
+            foreach (var side in AnchorSides)
+            {
+                var point = AnchorPoint(view.Node, side);
+                var distance = (point - world).Length;
+                if (distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    best = (view, side);
+                }
+            }
+        }
+        return best;
+    }
+
+    private void CompleteLinkDrag(MouseButtonEventArgs e)
+    {
+        var world = e.GetPosition(WorldCanvas);
+        var target = FindAnchorAt(world, 26);
+        var source = _linkSourceNode;
+        var sourceAnchor = _linkSourceAnchor;
+
+        CancelLinkDrag();
+        if (source == null || target == null) return;
+        if (ReferenceEquals(target.Value.Node, source)) return;
+
+        CreateLink(source, sourceAnchor, target.Value.Node, target.Value.Side);
+    }
+
+    private void CreateLink(NodeView source, string sourceAnchor, NodeView target, string targetAnchor)
+    {
+        if (!HasProject) return;
+
+        var link = new GraphLink
+        {
+            Id = Guid.NewGuid().ToString("N"),
+            ProjectId = _db!.ProjectId,
+            SourceNodeId = source.Node.Id,
+            SourceAnchor = sourceAnchor,
+            TargetNodeId = target.Node.Id,
+            TargetAnchor = targetAnchor
+        };
+
+        _links.Add(link);
+        try
+        {
+            _db.UpsertLink(link);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("保存连线失败：" + ex.Message, "MultiCards", MessageBoxButton.OK, MessageBoxImage.Warning);
+            _links.Remove(link);
+            return;
+        }
+
+        AddLinkVisual(link);
+        UpdateLinkGeometry(link);
+        RefreshChildVisibility();
+        SetStatus($"已创建连线：{source.Node.Title} → {target.Node.Title}");
+    }
+
+    public void DeleteNodeRequest(NodeView view)
+    {
+        if (!HasProject) return;
+
+        var name = string.IsNullOrWhiteSpace(view.Node.Title) ? "该节点" : $"节点“{view.Node.Title}”";
+        if (MessageBox.Show($"确定删除{name}？节点上的附件会一并删除。", "删除节点",
+                MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            return;
+
+        view.Deactivate();
+        _db!.DeleteNode(view.Node.Id);
+
+        _nodeViews.Remove(view.Node.Id);
+        NodeLayer.Children.Remove(view);
+        _links.RemoveAll(l =>
+            string.Equals(l.SourceNodeId, view.Node.Id, StringComparison.Ordinal) ||
+            string.Equals(l.TargetNodeId, view.Node.Id, StringComparison.Ordinal));
+
+        if (ReferenceEquals(_selectedNode, view)) _selectedNode = null;
+        RebuildLinks();
+        RefreshChildVisibility();
+        SetStatus("已删除节点");
+    }
+
+    public void ResizeNode(NodeView view, double width, double height)
+    {
+        view.Node.Width = width;
+        view.Node.Height = height;
+        view.Width = width;
+        view.Height = height;
+        UpdateLinkGeometry();
+        SaveNodeGeometry(view);
+    }
+
+    public void OnNodeLayoutChanged(NodeView view)
+    {
+        if (!view.Node.IsCollapsed) view.Width = Math.Max(200, view.Node.Width);
+        UpdateLinkGeometry();
+        _viewportDebouncer.Trigger();
+    }
+
+    #endregion
+
+    #region 附件
+
+    public void AddAttachments(NodeView view)
+    {
+        if (!HasProject) return;
+
+        var dialog = new OpenFileDialog
+        {
+            Title = "选择要挂到节点上的附件",
+            Multiselect = true,
+            Filter = "所有文件 (*.*)|*.*"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        var added = 0;
+        foreach (var path in dialog.FileNames)
+        {
+            try
+            {
+                var info = new FileInfo(path);
+                if (info.Length > 50L * 1024 * 1024)
+                {
+                    MessageBox.Show($"“{info.Name}”超过 50MB 上限，已跳过。", "附件", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    continue;
+                }
+
+                var data = File.ReadAllBytes(path);
+                var attachment = new NodeAttachment
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    NodeId = view.Node.Id,
+                    Name = info.Name,
+                    MimeType = MimeTypes.FromFileName(info.Name),
+                    Size = data.Length,
+                    Data = data
+                };
+
+                _db!.InsertAttachment(attachment);
+                view.Runtime.Attachments.Add(new NodeAttachment
+                {
+                    Id = attachment.Id,
+                    NodeId = attachment.NodeId,
+                    Name = attachment.Name,
+                    MimeType = attachment.MimeType,
+                    Size = attachment.Size,
+                    Data = null
+                });
+                added++;
+            }
+            catch (Exception ex)
+            {
+                MessageBox.Show($"添加附件“{IOPath.GetFileName(path)}”失败：{ex.Message}", "附件",
+                    MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        if (added > 0)
+        {
+            view.NotifyAttachmentsChanged();
+            SetStatus($"已添加 {added} 个附件");
+        }
+    }
+
+    #endregion
+
+    #region WebView 回调
+
+    private void OnWebAddressChanged(string key, string url)
+    {
+        var view = _nodeViews.Values.FirstOrDefault(v =>
+            string.Equals(v.WebKey, key, StringComparison.Ordinal) ||
+            string.Equals(v.MarkdownKey, key, StringComparison.Ordinal));
+        if (view == null) return;
+        if (!string.Equals(view.WebKey, key, StringComparison.Ordinal)) return; // markdown 预览的地址变化忽略
+        view.ApplyWebAddress(url);
+    }
+
+    private void OnWebViewFailed(string key, string message)
+    {
+        Log.Error($"WebView 失败 [{key}]：{message}");
+        if (!Dispatcher.CheckAccess())
+        {
+            Dispatcher.BeginInvoke(new Action(() => OnWebViewFailed(key, message)));
+            return;
+        }
+        SetStatus("WebView2 失败：" + message);
+    }
+
+    private void OnWebViewEvicted(string key)
+    {
+        foreach (var view in _nodeViews.Values) view.OnWebViewEvicted(key);
+    }
+
+    #endregion
+
+    #region 画布：平移 / 缩放 / 命中
+
+    private void Viewport_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        Viewport.Focus();
+
+        if (e.OriginalSource is DependencyObject source && FindAncestor<NodeView>(source) != null) return;
+
+        SelectNode(null);
+        _selectedLinkId = null;
+        UpdateLinkStyles();
+
+        _isPanning = true;
+        _panStartScreen = e.GetPosition(Viewport);
+        _panStartOffset = new Point(WorldTranslate.X, WorldTranslate.Y);
+        SetWebContentVisible(false);
+        Viewport.CaptureMouse();
+        Viewport.Cursor = Cursors.SizeAll;
+        e.Handled = true;
+    }
+
+    private void Viewport_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        _viewportDebouncer.Trigger();
+    }
+
+    private void Viewport_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (_dragNode != null)
+        {
+            var world = e.GetPosition(WorldCanvas);
+            // 不夹在 0 以上：点过「适应视图」后可视区左上角对应世界坐标可能是负数，
+            // 夹住会让卡片卡在世界原点那条线上，拖不到屏幕左上角。
+            var x = _dragStartNodePos.X + (world.X - _dragStartWorld.X);
+            var y = _dragStartNodePos.Y + (world.Y - _dragStartWorld.Y);
+            _dragNode.Node.X = x;
+            _dragNode.Node.Y = y;
+            Canvas.SetLeft(_dragNode, x);
+            Canvas.SetTop(_dragNode, y);
+            UpdateLinkGeometry();
+            return;
+        }
+
+        if (_isLinkDrag)
+        {
+            UpdateGhostPath(e.GetPosition(WorldCanvas));
+            return;
+        }
+
+        if (_isPanning)
+        {
+            var current = e.GetPosition(Viewport);
+            WorldTranslate.X = _panStartOffset.X + (current.X - _panStartScreen.X);
+            WorldTranslate.Y = _panStartOffset.Y + (current.Y - _panStartScreen.Y);
+            ApplyTransform();
+        }
+    }
+
+    private void Viewport_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (_dragNode != null)
+        {
+            var view = _dragNode;
+            _dragNode = null;
+            if (Mouse.Captured == WorldCanvas) WorldCanvas.ReleaseMouseCapture();
+            view.SetWebContentVisible(true);
+            SaveNodeGeometry(view);
+            _viewportDebouncer.Trigger();
+            return;
+        }
+
+        if (_isLinkDrag)
+        {
+            CompleteLinkDrag(e);
+            return;
+        }
+
+        if (_isPanning)
+        {
+            _isPanning = false;
+            if (Mouse.Captured == Viewport) Viewport.ReleaseMouseCapture();
+            Viewport.Cursor = Cursors.Arrow;
+            _viewportDebouncer.Trigger();
+        }
+    }
+
+    private void Viewport_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            var factor = e.Delta > 0 ? 1.12 : 1 / 1.12;
+            ZoomAt(e.GetPosition(Viewport), factor);
+        }
+        else
+        {
+            WorldTranslate.Y += e.Delta * 0.6;
+            ApplyTransform();
+        }
+        e.Handled = true;
+    }
+
+    private void ZoomAt(Point viewportPoint, double factor)
+    {
+        var oldZoom = _zoom;
+        var newZoom = Math.Clamp(oldZoom * factor, 0.2, 2.5);
+        if (Math.Abs(newZoom - oldZoom) < 0.0001) return;
+
+        _zoom = newZoom;
+        WorldTranslate.X = viewportPoint.X - (viewportPoint.X - WorldTranslate.X) * (newZoom / oldZoom);
+        WorldTranslate.Y = viewportPoint.Y - (viewportPoint.Y - WorldTranslate.Y) * (newZoom / oldZoom);
+        ApplyTransform();
+    }
+
+    private void ApplyTransform()
+    {
+        // 平移/缩放走的是 RenderTransform，WebView2 的 HWND 不吃这一套，
+        // 不先收起来的话预览会留在旧位置；等视口稳定（_viewportDebouncer）再挂回去。
+        SetWebContentVisible(false);
+
+        WorldScale.ScaleX = _zoom;
+        WorldScale.ScaleY = _zoom;
+        ZoomText.Text = $"缩放 {_zoom * 100:0}%";
+        _viewportDebouncer.Trigger();
+    }
+
+    private void SetWebContentVisible(bool visible)
+    {
+        foreach (var view in _nodeViews.Values) view.SetWebContentVisible(visible);
+    }
+
+    private void FitView_Click(object sender, RoutedEventArgs e)
+    {
+        if (_nodeViews.Count == 0)
+        {
+            _zoom = 1;
+            WorldTranslate.X = 60;
+            WorldTranslate.Y = 60;
+            ApplyTransform();
+            return;
+        }
+
+        // 被祖先收起的卡片不参与取景，否则一按适应视图就缩成一团
+        var visible = _nodeViews.Values.Where(v => v.Visibility == Visibility.Visible).ToList();
+        if (visible.Count == 0) visible = _nodeViews.Values.ToList();
+
+        var minX = visible.Min(v => v.Node.X);
+        var minY = visible.Min(v => v.Node.Y);
+        var maxX = visible.Max(v => v.Node.X + v.Node.Width);
+        var maxY = visible.Max(v => v.Node.Y + EffectiveHeight(v.Node));
+        var width = Math.Max(1, maxX - minX);
+        var height = Math.Max(1, maxY - minY);
+
+        var zoom = Math.Min((Viewport.ActualWidth - 100) / width, (Viewport.ActualHeight - 100) / height);
+        _zoom = Math.Clamp(zoom, 0.2, 1.6);
+        WorldTranslate.X = (Viewport.ActualWidth - width * _zoom) / 2 - minX * _zoom;
+        WorldTranslate.Y = (Viewport.ActualHeight - height * _zoom) / 2 - minY * _zoom;
+        ApplyTransform();
+    }
+
+    private void ResetZoom_Click(object sender, RoutedEventArgs e)
+    {
+        var center = new Point(Viewport.ActualWidth / 2, Viewport.ActualHeight / 2);
+        var world = new Point((center.X - WorldTranslate.X) / _zoom, (center.Y - WorldTranslate.Y) / _zoom);
+        _zoom = 1;
+        WorldTranslate.X = center.X - world.X;
+        WorldTranslate.Y = center.Y - world.Y;
+        ApplyTransform();
+    }
+
+    private void Viewport_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is DependencyObject source && FindAncestor<NodeView>(source) != null) return;
+        e.Handled = true;
+
+        var world = e.GetPosition(WorldCanvas);
+        var menu = new ContextMenu();
+
+        var web = new MenuItem { Header = "新建 Web 节点" };
+        web.Click += (_, _) => CreateNode(NodeKind.Web, world);
+        var text = new MenuItem { Header = "新建 文本 节点" };
+        text.Click += (_, _) => CreateNode(NodeKind.Text, world);
+        var markdown = new MenuItem { Header = "新建 Markdown 节点" };
+        markdown.Click += (_, _) => CreateNode(NodeKind.Markdown, world);
+
+        menu.Items.Add(web);
+        menu.Items.Add(text);
+        menu.Items.Add(markdown);
+        if (_selectedNode != null)
+        {
+            menu.Items.Add(new Separator());
+            var addAttachment = new MenuItem { Header = "为选中节点添加附件…" };
+            addAttachment.Click += (_, _) => AddAttachments(_selectedNode);
+            var delete = new MenuItem { Header = "删除选中节点" };
+            delete.Click += (_, _) => DeleteNodeRequest(_selectedNode);
+            menu.Items.Add(addAttachment);
+            menu.Items.Add(delete);
+        }
+
+        menu.PlacementTarget = Viewport;
+        menu.IsOpen = true;
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? source) where T : DependencyObject
+    {
+        var current = source;
+        while (current != null)
+        {
+            if (current is T match) return match;
+            current = current is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(current)
+                : LogicalTreeHelper.GetParent(current);
+        }
+        return null;
+    }
+
+    #endregion
+
+    #region 连线绘制
+
+    private void RebuildLinks()
+    {
+        LinkCanvas.Children.Clear();
+        _linkVisuals.Clear();
+        foreach (var link in _links) AddLinkVisual(link);
+        UpdateLinkGeometry();
+    }
+
+    private void AddLinkVisual(GraphLink link)
+    {
+        var hit = new Path
+        {
+            Stroke = Brushes.Transparent,
+            StrokeThickness = 14,
+            Tag = link.Id,
+            Cursor = Cursors.Hand,
+            Fill = null
+        };
+        hit.MouseLeftButtonDown += LinkHit_MouseLeftButtonDown;
+
+        var line = new Path { Stroke = LinkBrush, StrokeThickness = 2, IsHitTestVisible = false };
+        var arrow = new Polygon { Fill = LinkBrush, IsHitTestVisible = false };
+
+        LinkCanvas.Children.Add(hit);
+        LinkCanvas.Children.Add(line);
+        LinkCanvas.Children.Add(arrow);
+
+        _linkVisuals[link.Id] = new LinkVisual { Hit = hit, Line = line, Arrow = arrow };
+        UpdateLinkGeometry(link);
+    }
+
+    private void RemoveLinkVisual(string linkId)
+    {
+        if (!_linkVisuals.Remove(linkId, out var visual)) return;
+        LinkCanvas.Children.Remove(visual.Hit);
+        LinkCanvas.Children.Remove(visual.Line);
+        LinkCanvas.Children.Remove(visual.Arrow);
+    }
+
+    private void LinkHit_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (sender is Path path && path.Tag is string id)
+        {
+            SelectLink(id);
+            e.Handled = true;
+        }
+    }
+
+    private void SelectLink(string? linkId)
+    {
+        _selectedLinkId = linkId;
+        if (linkId != null) SelectNode(null);
+        UpdateLinkStyles();
+    }
+
+    private void UpdateLinkStyles()
+    {
+        foreach (var (id, visual) in _linkVisuals)
+        {
+            var selected = string.Equals(id, _selectedLinkId, StringComparison.Ordinal);
+            var brush = selected ? LinkSelectedBrush : LinkBrush;
+            visual.Line.Stroke = brush;
+            visual.Line.StrokeThickness = selected ? 3 : 2;
+            visual.Arrow.Fill = brush;
+        }
+    }
+
+    private void UpdateLinkGeometry()
+    {
+        foreach (var link in _links)
+        {
+            if (!_linkVisuals.ContainsKey(link.Id)) continue;
+            UpdateLinkGeometry(link);
+        }
+    }
+
+    private void UpdateLinkGeometry(GraphLink link)
+    {
+        if (!_linkVisuals.TryGetValue(link.Id, out var visual)) return;
+        if (!_nodeViews.TryGetValue(link.SourceNodeId, out var source) ||
+            !_nodeViews.TryGetValue(link.TargetNodeId, out var target))
+            return;
+
+        var start = AnchorPoint(source.Node, link.SourceAnchor);
+        var end = AnchorPoint(target.Node, link.TargetAnchor);
+
+        var startNormal = AnchorNormal(link.SourceAnchor);
+        var endNormal = AnchorNormal(link.TargetAnchor);
+
+        var distance = (end - start).Length;
+        var strength = Math.Max(45, Math.Min(distance * 0.5, 240));
+        var control1 = start + startNormal * strength;
+        var control2 = end + endNormal * strength;
+
+        var figure = new PathFigure { StartPoint = start, IsClosed = false };
+        figure.Segments.Add(new BezierSegment(control1, control2, end, true));
+        var geometry = new PathGeometry();
+        geometry.Figures.Add(figure);
+
+        visual.Line.Data = geometry;
+        visual.Hit.Data = geometry;
+
+        // 箭头：方向取控制点 2 到终点的方向
+        var direction = end - control2;
+        if (direction.Length < 0.1) direction = endNormal;
+        direction.Normalize();
+        var perpendicular = new Vector(-direction.Y, direction.X);
+        var tip = end;
+        var baseCenter = end - direction * 10;
+
+        visual.Arrow.Points = new PointCollection
+        {
+            tip,
+            baseCenter + perpendicular * 4.5,
+            baseCenter - perpendicular * 4.5
+        };
+        visual.Arrow.Visibility = Visibility.Visible;
+    }
+
+    private static double EffectiveHeight(GraphNode node) => node.IsCollapsed ? 30 : node.Height;
+
+    private static Point AnchorPoint(GraphNode node, string side)
+    {
+        var h = EffectiveHeight(node);
+        return side switch
+        {
+            "Left" => new Point(node.X, node.Y + h / 2),
+            "Right" => new Point(node.X + node.Width, node.Y + h / 2),
+            "Top" => new Point(node.X + node.Width / 2, node.Y),
+            "Bottom" => new Point(node.X + node.Width / 2, node.Y + h),
+            _ => new Point(node.X, node.Y + h / 2)
+        };
+    }
+
+    private static Vector AnchorNormal(string side) => side switch
+    {
+        "Left" => new Vector(-1, 0),
+        "Right" => new Vector(1, 0),
+        "Top" => new Vector(0, -1),
+        "Bottom" => new Vector(0, 1),
+        _ => new Vector(1, 0)
+    };
+
+    #endregion
+
+    #region 视口可见性 / 键盘
+
+    private void UpdateViewportStates()
+    {
+        if (!HasProject) return;
+
+        foreach (var view in _nodeViews.Values)
+        {
+            if (view.Node.NodeKind == NodeKind.Text) continue;
+
+            var visible = IsNodeInViewport(view);
+            view.Runtime.IsInViewport = visible;
+
+            if (visible && !view.Node.IsCollapsed)
+                view.Activate();
+            else
+                view.Deactivate();
+        }
+
+        // 视口稳定后把 WebView 挂回原位
+        SetWebContentVisible(true);
+    }
+
+    private bool IsNodeInViewport(NodeView view)
+    {
+        const double margin = 80;
+        var x = view.Node.X * _zoom + WorldTranslate.X;
+        var y = view.Node.Y * _zoom + WorldTranslate.Y;
+        var w = view.Node.Width * _zoom;
+        var h = EffectiveHeight(view.Node) * _zoom;
+
+        return x < Viewport.ActualWidth + margin
+               && x + w > -margin
+               && y < Viewport.ActualHeight + margin
+               && y + h > -margin;
+    }
+
+    private void Window_KeyDown(object sender, KeyEventArgs e)
+    {
+        var focused = Keyboard.FocusedElement as DependencyObject;
+        var editingText = focused is TextBox or RichTextBox
+                          || FindAncestor<TextBox>(focused) != null
+                          || FindAncestor<RichTextBox>(focused) != null;
+
+        if (e.Key == Key.Delete && !editingText)
+        {
+            if (_selectedLinkId != null)
+            {
+                var id = _selectedLinkId;
+                _db?.DeleteLink(id);
+                _links.RemoveAll(l => string.Equals(l.Id, id, StringComparison.Ordinal));
+                RemoveLinkVisual(id);
+                _selectedLinkId = null;
+                RefreshChildVisibility();
+                SetStatus("已删除连线");
+                e.Handled = true;
+            }
+            else if (_selectedNode != null)
+            {
+                DeleteNodeRequest(_selectedNode);
+                e.Handled = true;
+            }
+            return;
+        }
+
+        if (e.Key == Key.Escape)
+        {
+            CancelLinkDrag();
+            return;
+        }
+
+        if (e.Key == Key.S && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            SaveAll();
+            e.Handled = true;
+        }
+    }
+
+    private void SetStatus(string message) => StatusText.Text = message;
+
+    #endregion
+}
