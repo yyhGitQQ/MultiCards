@@ -100,7 +100,7 @@
                               DisplayMemberPath="Name" SelectionChanged="SkinCombo_SelectionChanged"
                               ToolTip="切换工程皮肤（会随工程一起保存）"/>
                     <Button Content="XML" Style="{StaticResource ToolButton}" Tag="{StaticResource Ico.Xml}" Margin="6,2,6,2" Click="SkinXml_Click"
-                            ToolTip="打开 %LOCALAPPDATA%\MultiCards\skins.xml 编辑配色（支持纯色与渐变）"/>
+                            ToolTip="打开 data\skins.xml 编辑配色（支持纯色与渐变）"/>
                     <Button Content="重载" Style="{StaticResource ToolButton}" Tag="{StaticResource Ico.Reload}" Click="ReloadSkins_Click"
                             ToolTip="重新读取 skins.xml 并立即套用"/>
                     <Border Style="{StaticResource ToolDivider}"/>

@@ -11,8 +11,26 @@ dotnet run
 ```
 
 要求：.NET 8 桌面运行时 + WebView2 运行时（Win10/11 一般已自带 Edge WebView2）。
-首次启动会在 `%LOCALAPPDATA%\MultiCards\Projects\未命名工程.db` 自动建一个空工程，
+首次启动会在 `data\Projects\未命名工程.db` 自动建一个空工程，
 也可以在工具栏「新建工程 / 打开工程 / 另存为」里指定任意位置。
+
+## 数据目录
+
+程序所有运行数据都放在 **exe 旁边的 `data` 目录**，不碰 C 盘（`bin\Debug\net8.0-windows\data\` 或你发布后 exe 所在目录）：
+
+```
+data\
+├─ skins.xml            皮肤配色（首次运行自动生成）
+├─ logs\app.log         运行日志
+├─ Projects\            新建工程的默认位置
+├─ open-projects.txt    上次打开的工程列表
+├─ last-project.txt     上次激活的工程
+└─ WebView2\            WebView2 缓存（占空间最多的一项）
+```
+
+- 如果 exe 放在不可写的位置（比如 `C:\Program Files`），会自动退回 `%LOCALAPPDATA%\MultiCards`，功能不变。
+- 老版本的数据在 `%LOCALAPPDATA%\MultiCards`：首次启动新版会把 `skins.xml`、`last-project.txt`、`open-projects.txt` 复制过来（不覆盖已有文件）。老目录里的 `WebView2` 缓存确认新版正常后可以直接删掉腾出 C 盘空间。
+- 想整个程序搬家：把 exe 和 `data` 一起拷走即可，工程 db 自带全部内容（背景图、附件都在库里）。
 
 ## 技术栈
 
@@ -36,6 +54,7 @@ Controls/NodeView.xaml(.cs)   单个节点：标题栏、内容区、锚点、�
 Models/Models.cs              GraphNode / GraphLink / NodeAttachment / GraphNodeRuntime
 Data/Database.cs              SQLite 表结构、仓储、事务保存、附件懒加载
 Services/WebViewManager.cs    WebView2 懒加载 + LRU 回收 + attachment:// 拦截
+Services/AppPaths.cs          数据目录解析（exe 旁 data，不可写时退回 %LOCALAPPDATA%）与老配置搬运
 Services/Debouncer.cs         防抖保存
 Services/MimeTypes.cs         MIME 推断与大小格式化
 Services/Themes.cs            皮肤目录（11 套配色 + 画布底纹）与资源注入
@@ -102,8 +121,8 @@ Web 节点支持 http/https/file:// 本地 html；地址栏跳转、页内点链
 - 列表项右侧的 `✕` 关闭单个工程；只剩一个时不允许关，状态栏提示「这是最后一个工程，先打开别的工程再关闭它」。
   「另存为」会把当前工程写成新文件，关掉旧会话、以新文件开一个新会话。
 - 「打开工程」对话框支持多选，一次开多个，只有第一个成为当前工程。
-- 启动时读 `%LOCALAPPDATA%\MultiCards\open-projects.txt`（每行一个路径）逐个打开，再用 `last-project.txt` 决定激活哪个；
-  两个文件都没有时回落到 `%LOCALAPPDATA%\MultiCards\Projects\未命名工程.db`。
+- 启动时读 `data\open-projects.txt`（每行一个路径）逐个打开，再用 `last-project.txt` 决定激活哪个；
+  两个文件都没有时回落到 `data\Projects\未命名工程.db`。
 - 关窗口时所有打开着的工程都各自落库。只写真正加载过（在画布上出现过）的工程——没加载过的会话 `Views` 是空的，
   写下去会把库里的节点清空。
 
@@ -116,7 +135,7 @@ Web 节点支持 http/https/file:// 本地 html；地址栏跳转、页内点链
 熔岩 / 午夜蓝 / 蒸汽波 / 蒸汽铜带网格）、节点外壳与标题栏、文本区、强调色、连线色、Markdown 预览配色；羊皮纸 / 蒸汽铜 / 樱粉
 会把 Markdown 预览和源码区换成衬线字体。
 
-这 11 套只是出厂默认值：所有配色都在 `%LOCALAPPDATA%\MultiCards\skins.xml` 里，改完点「重载」即时生效，
+这 11 套只是出厂默认值：所有配色都在 `data\skins.xml` 里，改完点「重载」即时生效，
 颜色支持纯色与渐变。详见下面的「皮肤配置文件」。
 
 **节点字体**：文本 / Markdown 节点标题栏的「Aa」按钮打开样式面板，里面分成两组——**标题**和**正文**，
@@ -150,7 +169,7 @@ Web 节点支持 http/https/file:// 本地 html；地址栏跳转、页内点链
 上面 11 套皮肤只是"出厂默认"。真正的配色放在外部配置文件里：
 
 ```
-%LOCALAPPDATA%\MultiCards\skins.xml
+data\skins.xml
 ```
 
 首次运行会自动按内置配色生成一份（UTF-8 带 BOM，方便记事本打开中文不乱码），之后这个文件就是唯一数据源。
@@ -180,7 +199,7 @@ Web 节点支持 http/https/file:// 本地 html；地址栏跳转、页内点链
 
 **属性说明**：`canvas` 是画布底色（纯色或渐变），`grid` 是网格线颜色（留空则没有网格），`gridStep` 是网格边长（像素），
 `editorFont` / `markdownFont` 是文本区与 Markdown 预览的字体栈。属性里没写的项沿用内置值，`<Color>` 里不认识的 key
-或解析不了的值不会被当成错误——只在 `%LOCALAPPDATA%\MultiCards\logs\app.log` 里写一条警告，然后继续用默认值。
+或解析不了的值不会被当成错误——只在 `data\logs\app.log` 里写一条警告，然后继续用默认值。
 
 底色和网格是两层画的（底色铺满整个视口，网格是只有线条的透明平铺层），所以渐变不会被 44px 的方格切成棋盘。
 顺序也是固定的：底色 → 网格 → 工程背景图 → 节点。
@@ -242,11 +261,11 @@ HWND 落在新位置。摘挂不销毁控制器，页面状态还在，只是要
 
 ## 日志与故障排查
 
-运行日志：`%LOCALAPPDATA%\MultiCards\logs\app.log`（启动时覆盖写入）。
+运行日志：`data\logs\app.log`（启动时覆盖写入）。
 
 WebView2 初始化做了三级降级，任何一级失败都会写日志并继续尝试下一级，不再让异常冒到 UI 线程：
 
-1. 自定义协议环境 + `%LOCALAPPDATA%\MultiCards\WebView2` 数据目录；
+1. 自定义协议环境 + `data\WebView2` 数据目录；
 2. 去掉自定义协议注册（本机 WebView2 1.0.3351.48 / 运行时 148 上 `CoreWebView2EnvironmentOptions.CustomSchemeRegistrations`
    返回 null，此时 `attachment://` 只靠 `WebResourceRequested` 过滤，功能不受影响）；
 3. 换到 `%TEMP%\MultiCards.WebView2\{pid}` 数据目录重试，最后退回系统默认环境。

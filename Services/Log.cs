@@ -3,13 +3,12 @@ using System.IO;
 
 namespace MultiCards.Services;
 
-/// <summary>轻量日志：出问题时可把 %LOCALAPPDATA%\MultiCards\logs\app.log 发给开发者。</summary>
+/// <summary>轻量日志：出问题时可把 exe 旁边 data\logs\app.log 发给开发者。</summary>
 public static class Log
 {
     private static readonly object Gate = new();
 
-    public static string Directory => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiCards", "logs");
+    public static string Directory => AppPaths.Logs;
 
     public static string LogFile => Path.Combine(Directory, "app.log");
 

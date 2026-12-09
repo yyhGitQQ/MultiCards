@@ -9,6 +9,9 @@ public partial class App : Application
     {
         base.OnStartup(e);
 
+        // 先把老版本放在 %LOCALAPPDATA%\MultiCards 的配置搬到 exe 旁边的 data 目录
+        Services.AppPaths.MigrateLegacy();
+
         Services.Log.Write("=== 应用启动 ===");
         DispatcherUnhandledException += OnDispatcherUnhandledException;
         AppDomain.CurrentDomain.UnhandledException += (_, args) =>
@@ -23,7 +26,7 @@ public partial class App : Application
     private void OnDispatcherUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
         Services.Log.Error("Dispatcher 未处理异常", e.Exception);
-        MessageBox.Show(e.Exception.ToString(), "未处理的异常（详情已写入 %LOCALAPPDATA%\\MultiCards\\logs\\app.log）",
+        MessageBox.Show(e.Exception.ToString(), "未处理的异常（详情已写入 exe 旁边 data\\logs\\app.log）",
             MessageBoxButton.OK, MessageBoxImage.Error);
         e.Handled = true;
     }

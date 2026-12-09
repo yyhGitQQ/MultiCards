@@ -107,8 +107,7 @@ public partial class MainWindow : Window
         ReloadSkinCombo();
         SyncZoomCombo();
 
-        var dataRoot = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiCards");
-        WebViews = new WebViewManager(IOPath.Combine(dataRoot, "WebView2"));
+        WebViews = new WebViewManager(AppPaths.WebViewCache);
         WebViews.AttachmentLoader = (nodeId, attachmentId) => _db?.LoadAttachmentData(attachmentId, nodeId);
         WebViews.AddressChanged += OnWebAddressChanged;
         WebViews.Evicted += OnWebViewEvicted;
@@ -125,8 +124,21 @@ public partial class MainWindow : Window
 
     #region 启动 / 工程生命周期
 
-    private static string DataRoot =>
-        IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiCards");
+    private static string DataRoot => AppPaths.Data;
+
+    /// <summary>新建工程默认落在 data\Projects，目录不存在就先建。</summary>
+    private static string EnsureProjectsDirectory()
+    {
+        try
+        {
+            System.IO.Directory.CreateDirectory(AppPaths.Projects);
+            return AppPaths.Projects;
+        }
+        catch
+        {
+            return DataRoot;
+        }
+    }
 
     private static string LastProjectFile => IOPath.Combine(DataRoot, "last-project.txt");
     private static string OpenProjectsFile => IOPath.Combine(DataRoot, "open-projects.txt");
@@ -153,7 +165,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        var defaultPath = IOPath.Combine(DataRoot, "Projects", "未命名工程.db");
+        var defaultPath = IOPath.Combine(EnsureProjectsDirectory(), "未命名工程.db");
         try
         {
             var db = Database.Create(defaultPath);
@@ -413,9 +425,7 @@ public partial class MainWindow : Window
             Title = "新建工程",
             Filter = "MultiCards 工程 (*.db)|*.db|所有文件 (*.*)|*.*",
             FileName = "新建工程.db",
-            InitialDirectory = Directory.Exists(IOPath.Combine(DataRoot, "Projects"))
-                ? IOPath.Combine(DataRoot, "Projects")
-                : DataRoot
+            InitialDirectory = EnsureProjectsDirectory()
         };
         if (dialog.ShowDialog(this) != true) return;
 

@@ -10,16 +10,16 @@ using System.Xml.Linq;
 namespace MultiCards.Services;
 
 /// <summary>
-/// 皮肤配色的外部配置：%LOCALAPPDATA%\MultiCards\skins.xml。
+/// 皮肤配色的外部配置：exe 旁边 data\skins.xml（不可写时退回 %LOCALAPPDATA%\MultiCards）。
 /// 首次运行按内置配色生成，之后用户可以直接改这个文件，在程序里点「重载」即时生效。
 /// 每项颜色支持纯色、带透明度、线性渐变、径向渐变，语法见 <see cref="BrushFactory"/>。
 /// </summary>
 public static class SkinConfig
 {
-    public static string Folder =>
-        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiCards");
+    /// <summary>配色文件所在目录：exe 旁边的 data（不可写时退回 %LOCALAPPDATA%\MultiCards）。</summary>
+    public static string Folder => AppPaths.Data;
 
-    public static string FilePath => Path.Combine(Folder, "skins.xml");
+    public static string FilePath => AppPaths.SkinsFile;
 
     private static readonly PropertyInfo[] BrushProps = typeof(Skin)
         .GetProperties(BindingFlags.Public | BindingFlags.Instance)

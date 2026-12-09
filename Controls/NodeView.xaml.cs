@@ -646,7 +646,7 @@ public partial class NodeView : UserControl
             if (placeholder != null)
             {
                 placeholder.Text = "WebView2 初始化失败：" + ex.Message
-                                   + "\n详细日志：%LOCALAPPDATA%\\MultiCards\\logs\\app.log";
+                                   + "\n详细日志：data\\logs\\app.log";
                 placeholder.Visibility = Visibility.Visible;
             }
         }
@@ -660,7 +660,7 @@ public partial class NodeView : UserControl
     private void ShowWebError()
     {
         var text = "WebView2 初始化失败：" + (WebViewManager.LastError ?? "未知原因")
-                   + "\n详细日志：%LOCALAPPDATA%\\MultiCards\\logs\\app.log";
+                   + "\n详细日志：data\\logs\\app.log";
 
         if (Node.NodeKind == NodeKind.Web && _webPlaceholder != null)
         {
