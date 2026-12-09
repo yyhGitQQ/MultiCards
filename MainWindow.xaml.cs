@@ -43,6 +43,10 @@ public partial class MainWindow : Window
     private Database? _db;
 
     private double _zoom = 1;
+    // 缩放下拉框的常用档位（百分比）；滚轮到非档位值时把实际比例临时插到列表首位
+    private static readonly int[] ZoomPresets = { 25, 50, 75, 100, 125, 150, 200, 250 };
+    private bool _syncZoomCombo;
+    private int _zoomComboPercent = -1;
     private NodeView? _selectedNode;
     private string? _selectedLinkId;
 
@@ -75,6 +79,7 @@ public partial class MainWindow : Window
 
         foreach (var skin in ThemeManager.All) SkinCombo.Items.Add(skin);
         SkinCombo.SelectedItem = ThemeManager.Current;
+        SyncZoomCombo();
 
         var dataRoot = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiCards");
         WebViews = new WebViewManager(IOPath.Combine(dataRoot, "WebView2"));
@@ -990,6 +995,7 @@ public partial class MainWindow : Window
         WorldScale.ScaleX = _zoom;
         WorldScale.ScaleY = _zoom;
         ZoomText.Text = $"缩放 {_zoom * 100:0}%";
+        SyncZoomCombo();
         _viewportDebouncer.Trigger();
     }
 
@@ -1027,14 +1033,52 @@ public partial class MainWindow : Window
         ApplyTransform();
     }
 
-    private void ResetZoom_Click(object sender, RoutedEventArgs e)
+    /// <summary>以视口中心为锚点设置缩放，并同步下拉框显示。</summary>
+    private void SetZoomAtCenter(double zoom)
     {
+        zoom = Math.Clamp(zoom, 0.2, 2.5);
+        if (Math.Abs(zoom - _zoom) < 0.0001)
+        {
+            SyncZoomCombo();
+            return;
+        }
+
         var center = new Point(Viewport.ActualWidth / 2, Viewport.ActualHeight / 2);
         var world = new Point((center.X - WorldTranslate.X) / _zoom, (center.Y - WorldTranslate.Y) / _zoom);
-        _zoom = 1;
-        WorldTranslate.X = center.X - world.X;
-        WorldTranslate.Y = center.Y - world.Y;
+        _zoom = zoom;
+        WorldTranslate.X = center.X - world.X * _zoom;
+        WorldTranslate.Y = center.Y - world.Y * _zoom;
         ApplyTransform();
+    }
+
+    private void ZoomCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_syncZoomCombo || ZoomCombo.SelectedItem is not string text) return;
+        if (!int.TryParse(text.Trim().TrimEnd('%'), out var percent) || percent <= 0) return;
+        SetZoomAtCenter(percent / 100.0);
+    }
+
+    /// <summary>把当前缩放比例回填到下拉框；不在常用档位时临时加一项显示实际值。</summary>
+    private void SyncZoomCombo()
+    {
+        var percent = (int)Math.Round(_zoom * 100);
+        if (percent == _zoomComboPercent) return;
+        _zoomComboPercent = percent;
+
+        var items = new List<string>();
+        if (Array.IndexOf(ZoomPresets, percent) < 0) items.Add($"{percent}%");
+        items.AddRange(ZoomPresets.Select(p => $"{p}%"));
+
+        _syncZoomCombo = true;
+        try
+        {
+            ZoomCombo.ItemsSource = items;
+            ZoomCombo.SelectedItem = $"{percent}%";
+        }
+        finally
+        {
+            _syncZoomCombo = false;
+        }
     }
 
     private void Viewport_MouseRightButtonUp(object sender, MouseButtonEventArgs e)

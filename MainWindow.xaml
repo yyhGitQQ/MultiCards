@@ -64,7 +64,9 @@
                     <Button Content="+ Markdown 节点" Style="{StaticResource ToolButton}" Click="AddMarkdownNode_Click"/>
                     <Border Style="{StaticResource ToolDivider}"/>
                     <Button Content="适应视图" Style="{StaticResource ToolButton}" Click="FitView_Click"/>
-                    <Button Content="100%" Style="{StaticResource ToolButton}" Click="ResetZoom_Click"/>
+                    <ComboBox x:Name="ZoomCombo" Width="84" Height="26" FontSize="12" Margin="0,0,6,0"
+                              VerticalContentAlignment="Center" SelectionChanged="ZoomCombo_SelectionChanged"
+                              ToolTip="画布缩放比例：选常用值，滚轮缩放后会显示当前实际比例"/>
                     <Border Style="{StaticResource ToolDivider}"/>
                     <TextBlock Text="皮肤" VerticalAlignment="Center" FontSize="12" Margin="0,0,6,0"
                                Foreground="{DynamicResource Theme.StatusFg}"/>
