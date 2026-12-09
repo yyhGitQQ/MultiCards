@@ -43,4 +43,4 @@ desktop.ini
 temp/
 
 # 界面截图（只作本地验证留档，不进仓库）
-screenshot-*.png
+screenshot*.png
