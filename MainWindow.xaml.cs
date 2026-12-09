@@ -183,7 +183,7 @@ public partial class MainWindow : Window
         try
         {
             if (!File.Exists(LastProjectFile)) return null;
-            var path = File.ReadAllText(LastProjectFile).Trim();
+            var path = ToAbsolutePath(File.ReadAllText(LastProjectFile));
             return !string.IsNullOrEmpty(path) ? path : null;
         }
         catch
@@ -198,7 +198,7 @@ public partial class MainWindow : Window
         {
             if (!File.Exists(OpenProjectsFile)) return Array.Empty<string>();
             return File.ReadAllLines(OpenProjectsFile)
-                .Select(l => l.Trim())
+                .Select(ToAbsolutePath)
                 .Where(l => l.Length > 0)
                 .ToList();
         }
@@ -208,12 +208,47 @@ public partial class MainWindow : Window
         }
     }
 
+    /// <summary>
+    /// 写进列表文件的路径：工程在 data 目录内就存相对路径，这样整个程序目录拷到别处也能直接用；
+    /// data 之外的工程存绝对路径。
+    /// </summary>
+    private static string ToStoredPath(string path)
+    {
+        try
+        {
+            var root = IOPath.GetFullPath(DataRoot).TrimEnd(IOPath.DirectorySeparatorChar) + IOPath.DirectorySeparatorChar;
+            var full = IOPath.GetFullPath(path);
+            if (full.StartsWith(root, StringComparison.OrdinalIgnoreCase))
+                return full.Substring(root.Length);
+        }
+        catch
+        {
+            // 出问题就按绝对路径存
+        }
+        return path;
+    }
+
+    /// <summary>读列表文件里的路径：相对路径按 data 目录还原，绝对路径原样返回。</summary>
+    private static string ToAbsolutePath(string stored)
+    {
+        var text = (stored ?? string.Empty).Trim();
+        if (text.Length == 0) return text;
+        try
+        {
+            return IOPath.IsPathRooted(text) ? text : IOPath.GetFullPath(IOPath.Combine(DataRoot, text));
+        }
+        catch
+        {
+            return text;
+        }
+    }
+
     private static void WriteLastProject(string path)
     {
         try
         {
             Directory.CreateDirectory(DataRoot);
-            File.WriteAllText(LastProjectFile, path);
+            File.WriteAllText(LastProjectFile, ToStoredPath(path));
         }
         catch
         {
@@ -226,7 +261,7 @@ public partial class MainWindow : Window
         try
         {
             Directory.CreateDirectory(DataRoot);
-            File.WriteAllLines(OpenProjectsFile, _sessions.Keys);
+            File.WriteAllLines(OpenProjectsFile, _sessions.Keys.Select(ToStoredPath));
         }
         catch
         {

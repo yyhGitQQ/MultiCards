@@ -29,6 +29,7 @@ data\
 ```
 
 - 如果 exe 放在不可写的位置（比如 `C:\Program Files`），会自动退回 `%LOCALAPPDATA%\MultiCards`，功能不变。
+- **工程路径按需存相对路径**：工程在 `data` 目录内（比如默认的 `data\Projects\xxx.db`）时，`open-projects.txt` / `last-project.txt` 里记录的是相对 data 的路径（`Projects\xxx.db`），所以把整个程序目录拷到别的机器或盘符，双击就能接着用；`data` 之外的工程仍存绝对路径。
 - 老版本的数据在 `%LOCALAPPDATA%\MultiCards`：首次启动新版会把 `skins.xml`、`last-project.txt`、`open-projects.txt` 复制过来（不覆盖已有文件）。老目录里的 `WebView2` 缓存确认新版正常后可以直接删掉腾出 C 盘空间。
 - 想整个程序搬家：把 exe 和 `data` 一起拷走即可，工程 db 自带全部内容（背景图、附件都在库里）。
 
