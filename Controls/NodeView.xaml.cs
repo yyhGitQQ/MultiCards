@@ -920,6 +920,8 @@ public partial class NodeView : UserControl
             var richColor = ParseColor(Node.FontColor);
             if (richColor != null)
                 _richEditor.Foreground = new SolidColorBrush(richColor.Value);
+            else if (AutoTextColor(Node) is { } richAuto)
+                _richEditor.Foreground = new SolidColorBrush(richAuto);
             else
                 _richEditor.SetResourceReference(RichTextBox.ForegroundProperty, "Theme.EditorFg");
 
@@ -943,6 +945,8 @@ public partial class NodeView : UserControl
             var color = ParseColor(Node.FontColor);
             if (color != null)
                 _editor.Foreground = new SolidColorBrush(color.Value);
+            else if (AutoTextColor(Node) is { } autoText)
+                _editor.Foreground = new SolidColorBrush(autoText);
             else
                 _editor.SetResourceReference(TextBox.ForegroundProperty, "Theme.EditorFg");
 
@@ -1823,6 +1827,21 @@ public partial class NodeView : UserControl
         PopulateStylePanel();
     }
 
+    /// <summary>
+    /// 节点自己设了底色、却没指定字色时，按底色亮度自动挑一个能读的字色：
+    /// 深底给浅字、浅底给深字。没设底色就返回 null，让调用方继续走皮肤的 EditorFg。
+    /// </summary>
+    internal static Color? AutoTextColor(GraphNode node)
+    {
+        var bg = ParseColor(node.BackgroundColor);
+        if (bg == null) return null;
+
+        var c = bg.Value;
+        var luma = (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) / 255.0;
+        // 阈值取 0.5：深底（如 #0F172A）给近白字，浅底给近黑字
+        return luma < 0.5 ? Color.FromRgb(0xF2, 0xF5, 0xF9) : Color.FromRgb(0x1A, 0x1A, 0x1A);
+    }
+
     internal static Color? ParseColor(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return null;
@@ -2279,6 +2298,16 @@ public sealed class MarkdownStyle
     {
         var text = node.FontColor ?? NodeView.ColorToHex(skin.EditorFg);
         var heading = node.FontColor ?? (skin.IsDark ? "#F8FAFC" : "#0F172A");
+        // 节点设了底色却没设字色时，别让皮肤的深字压在深底上（浅色皮肤 + 深底节点会几乎看不见）
+        // autoDark 表示"底色是深的、自动配了浅字"，代码块/表格头/引用这类次级底色也要跟着反过来
+        var autoDark = false;
+        if (node.FontColor == null && NodeView.AutoTextColor(node) is { } autoMd)
+        {
+            text = NodeView.ColorToHex(autoMd);
+            heading = text;
+            autoDark = autoMd.R > 0x80;
+        }
+        var darkSurface = skin.IsDark || autoDark;
         var border = NodeView.ColorToHex(skin.TitleBorder is SolidColorBrush b ? b.Color : Colors.Gray);
         var link = NodeView.ColorToHex(skin.Accent is SolidColorBrush a ? a.Color : Colors.DodgerBlue);
         var bgColor = node.BackgroundColor
@@ -2293,14 +2322,14 @@ public sealed class MarkdownStyle
             Text = text,
             Heading = heading,
             Link = link,
-            CodeBg = skin.IsDark ? "rgba(255,255,255,0.10)" : "#F1F5F9",
-            CodeFg = node.FontColor ?? (skin.IsDark ? "#9EF7FF" : "#0F172A"),
-            PreBg = skin.IsDark ? "rgba(0,0,0,0.45)" : "#0F172A",
-            PreFg = skin.IsDark ? "#E2E8F0" : "#E2E8F0",
+            CodeBg = darkSurface ? "rgba(255,255,255,0.10)" : "#F1F5F9",
+            CodeFg = node.FontColor ?? (darkSurface ? "#9EF7FF" : "#0F172A"),
+            PreBg = darkSurface ? "rgba(0,0,0,0.45)" : "#0F172A",
+            PreFg = "#E2E8F0",
             Border = border,
-            TableHead = skin.IsDark ? "rgba(255,255,255,0.07)" : "#F1F5F9",
-            QuoteBg = skin.IsDark ? "rgba(255,255,255,0.05)" : "#F8FAFC",
-            QuoteFg = skin.IsDark ? "#B6C6D8" : "#475569",
+            TableHead = darkSurface ? "rgba(255,255,255,0.07)" : "#F1F5F9",
+            QuoteBg = darkSurface ? "rgba(255,255,255,0.05)" : "#F8FAFC",
+            QuoteFg = darkSurface ? "#B6C6D8" : "#475569",
             BackgroundImage = backgroundDataUri,
             BackgroundColor = bgColor,
             OverlayColor = $"rgba({overlayBase.R},{overlayBase.G},{overlayBase.B},{Math.Clamp(node.BackgroundOverlay, 0, 0.95):0.##})"
