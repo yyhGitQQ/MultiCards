@@ -105,9 +105,6 @@ public partial class MainWindow : Window
         InitializeComponent();
 
         ReloadSkinCombo();
-
-        foreach (var skin in ThemeManager.All) SkinCombo.Items.Add(skin);
-        SkinCombo.SelectedItem = ThemeManager.Current;
         SyncZoomCombo();
 
         var dataRoot = IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiCards");
