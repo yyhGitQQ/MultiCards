@@ -63,6 +63,12 @@ public sealed class Skin
     public Brush Link { get; init; } = Brushes.Gray;
     public Brush LinkSelected { get; init; } = Brushes.DodgerBlue;
 
+    /// <summary>
+    /// 工具栏图标颜色。为空（默认）时跟随 <see cref="BtnFg"/>，所以配置里可以不写这一项；
+    /// 想单独给图标上色时在 skins.xml 里加 &lt;Color key="ToolIcon"&gt;…&lt;/Color&gt;。
+    /// </summary>
+    public Brush? ToolIcon { get; init; }
+
     /// <summary>文本 / Markdown 源码区的默认等宽字体。</summary>
     public string EditorFont { get; init; } = "Consolas, Microsoft YaHei";
 
@@ -603,5 +609,24 @@ public static class ThemeManager
         r["Theme.Accent"] = skin.Accent;
         r["Theme.Link"] = skin.Link;
         r["Theme.LinkSelected"] = skin.LinkSelected;
+        r["Theme.ToolIcon"] = ResolveToolIcon(skin);
+    }
+
+    private static readonly Brush FallbackToolIcon = new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0));
+
+    /// <summary>
+    /// 依次取 toolIcon → btnFg → toolbarFg：配置里没写图标色、或写的颜色完全透明（等于看不见）时，
+    /// 自动退到按钮文字色，保证任何皮肤下工具栏图标都不会消失。
+    /// </summary>
+    private static Brush ResolveToolIcon(Skin skin)
+    {
+        foreach (var candidate in new[] { skin.ToolIcon, skin.BtnFg, skin.ToolbarFg })
+        {
+            if (candidate == null) continue;
+            if (candidate is SolidColorBrush solid && solid.Color.A == 0) continue;
+            if (candidate.Opacity <= 0.05) continue;
+            return candidate;
+        }
+        return FallbackToolIcon;
     }
 }

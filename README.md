@@ -42,6 +42,7 @@ Services/Themes.cs            皮肤目录（11 套配色 + 画布底纹）与�
 Services/SkinConfig.cs        skins.xml 读写：内置配色 ↔ 配置文件的序列化与解析
 Services/BrushFactory.cs      颜色文本语法（纯色 / 线性渐变 / 径向渐变 / 网格线）的解析与回写
 Services/NodeImages.cs        背景图加载：位图解码 + SVG 光栅化 + 遮罩合成
+Resources/ToolIcons.xaml      工具栏图标的矢量线稿（只有形状，颜色由皮肤 Theme.ToolIcon 决定）
 ```
 
 ## 已实现的功能
@@ -183,6 +184,17 @@ Web 节点支持 http/https/file:// 本地 html；地址栏跳转、页内点链
 
 底色和网格是两层画的（底色铺满整个视口，网格是只有线条的透明平铺层），所以渐变不会被 44px 的方格切成棋盘。
 顺序也是固定的：底色 → 网格 → 工程背景图 → 节点。
+
+**工具栏图标颜色**：图标是 `Resources/ToolIcons.xaml` 里的单色矢量线稿（16×16 坐标系），只有形状没有颜色，
+描边色绑定皮肤资源 `Theme.ToolIcon`，所以换皮肤时整排图标自动变色，不需要为每套皮肤准备图片。
+配置里**可以不写** `ToolIcon`——不写就跟随按钮文字色 `BtnFg`；想单独给图标上色时，在对应 `<Skin>` 里加一句：
+
+```xml
+<Color key="ToolIcon" value="#FFC400" />
+```
+
+取色顺序是 `ToolIcon` → `BtnFg` → `ToolbarFg` → 兜底浅灰，并且会跳过完全透明的颜色（透明度为 0 视为"看不见"自动往后退），
+所以无论用户怎么改 xml，工具栏图标都不会消失。生成的 skins.xml 里每套皮肤都带一行注释掉的示例，取消注释即可启用。
 
 ## 工程画布背景图
 

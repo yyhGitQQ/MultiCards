@@ -88,6 +88,16 @@ public static class SkinConfig
             foreach (var prop in BrushProps)
             {
                 if (string.Equals(prop.Name, "CanvasBase", StringComparison.OrdinalIgnoreCase)) continue;
+
+                // 图标色默认不写：留空即跟随按钮文字色，写了才单独生效
+                if (string.Equals(prop.Name, "ToolIcon", StringComparison.OrdinalIgnoreCase) &&
+                    prop.GetValue(skin) is null)
+                {
+                    el.Add(new XComment(" 可选：这句取消注释即可单独指定工具栏图标颜色（不写则跟随 BtnFg）。 "));
+                    el.Add(new XComment(" <Color key=\"ToolIcon\" value=\"#8AB4F8\" /> "));
+                    continue;
+                }
+
                 el.Add(new XElement("Color",
                     new XAttribute("key", prop.Name),
                     new XAttribute("value", BrushFactory.ToText((Brush?)prop.GetValue(skin)))));
