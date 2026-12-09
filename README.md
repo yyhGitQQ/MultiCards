@@ -29,6 +29,7 @@ dotnet run
 
 ```
 MultiCards.csproj
+Assets/app.ico                应用图标（16/24/32/48/64/128/256 七帧；小尺寸用简化版图形，保证缩到 16px 还认得出）
 App.xaml(.cs)                 入口
 MainWindow.xaml(.cs)          工具栏、左侧工程列表、画布、平移缩放、连线绘制、多工程会话与生命周期调度
 Controls/NodeView.xaml(.cs)   单个节点：标题栏、内容区、锚点、缩放柄、附件面板

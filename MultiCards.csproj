@@ -8,9 +8,13 @@
     <UseWPF>true</UseWPF>
     <RootNamespace>MultiCards</RootNamespace>
     <AssemblyName>MultiCards</AssemblyName>
-    <ApplicationIcon />
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>zh-Hans;en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Markdig" Version="0.38.0" />
