@@ -544,13 +544,14 @@ public partial class NodeView : UserControl
         var splitter = new GridSplitter
         {
             Width = 5,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Background = new SolidColorBrush(Color.FromRgb(0xE2, 0xE8, 0xF0))
+            HorizontalAlignment = HorizontalAlignment.Stretch
         };
+        // 分隔条跟皮肤走，避免深色皮肤里出现一条浅灰缝，看着像左右底色不一致
+        splitter.SetResourceReference(GridSplitter.BackgroundProperty, "Theme.TitleBorder");
         Grid.SetColumn(splitter, 1);
         grid.Children.Add(splitter);
 
-        _mdHost = new Grid { Background = Brushes.White, ClipToBounds = true, Margin = new Thickness(1, 0, 0, 0) };
+        _mdHost = new Grid { Background = Brushes.Transparent, ClipToBounds = true, Margin = new Thickness(1, 0, 0, 0) };
         _mdPlaceholder = new TextBlock
         {
             Text = MdPlaceholderText,
@@ -1012,6 +1013,16 @@ public partial class NodeView : UserControl
             _editor.Background = new SolidColorBrush(color.Value);
         else
             _editor.SetResourceReference(TextBox.BackgroundProperty, "Theme.EditorBg");
+
+        // 预览宿主（WebView2 未渲染或内容不满一屏时露出的那层）跟源码框同色，
+        // 否则默认状态下左边深、右边白，看着像两个节点拼在一起
+        if (_mdHost != null)
+        {
+            if (color != null)
+                _mdHost.Background = new SolidColorBrush(color.Value);
+            else
+                _mdHost.SetResourceReference(Panel.BackgroundProperty, "Theme.EditorBg");
+        }
     }
 
     /// <summary>按附件 id 懒加载背景图（位图或 SVG 光栅化）。</summary>
@@ -2268,7 +2279,8 @@ public sealed class MarkdownStyle
         var heading = node.FontColor ?? (skin.IsDark ? "#F8FAFC" : "#0F172A");
         var border = NodeView.ColorToHex(skin.TitleBorder is SolidColorBrush b ? b.Color : Colors.Gray);
         var link = NodeView.ColorToHex(skin.Accent is SolidColorBrush a ? a.Color : Colors.DodgerBlue);
-        var bgColor = node.BackgroundColor;
+        var bgColor = node.BackgroundColor
+                      ?? NodeView.ColorToHex(skin.EditorBg is SolidColorBrush eb ? eb.Color : Colors.White);
         var overlayBase = (bgColor != null ? NodeView.ParseColor(bgColor) : null)
                           ?? (skin.IsDark ? Colors.Black : Colors.White);
 
@@ -2306,8 +2318,8 @@ public sealed class MarkdownStyle
     }
 
     public string ToCss() => $$"""
-        html,body{margin:0;padding:0;min-height:100%;}
-        body{font-family:{{FontFamily}};font-size:{{FontSize}}px;line-height:1.65;color:{{Text}};padding:10px 12px;word-wrap:break-word;{{BackgroundCss()}}}
+        html,body{margin:0;padding:0;}
+        body{font-family:{{FontFamily}};font-size:{{FontSize}}px;line-height:1.65;color:{{Text}};padding:10px 12px;box-sizing:border-box;min-height:100vh;word-wrap:break-word;{{BackgroundCss()}}}
         h1,h2,h3,h4{color:{{Heading}};line-height:1.3;margin:0.8em 0 0.4em;font-weight:600;}
         h1{font-size:1.5em;border-bottom:1px solid {{Border}};padding-bottom:4px;}
         h2{font-size:1.28em;border-bottom:1px solid {{Border}};padding-bottom:3px;}
