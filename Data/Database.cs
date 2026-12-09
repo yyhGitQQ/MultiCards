@@ -170,6 +170,7 @@ public sealed class Database : IDisposable
         EnsureColumn(conn, "graph_node", "font_color", "TEXT");
         EnsureColumn(conn, "graph_node", "bg_attachment_id", "TEXT");
         EnsureColumn(conn, "graph_node", "bg_overlay", "REAL DEFAULT 0.35");
+        EnsureColumn(conn, "graph_node", "bg_color", "TEXT");
         EnsureColumn(conn, "graph_node", "title_font_family", "TEXT");
         EnsureColumn(conn, "graph_node", "title_font_size", "REAL");
         EnsureColumn(conn, "graph_node", "title_color", "TEXT");
@@ -257,7 +258,7 @@ public sealed class Database : IDisposable
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = """
             SELECT id, project_id, x, y, width, height, title, node_type, url, content, is_collapsed,
-                   font_family, font_size, font_color, bg_attachment_id, bg_overlay,
+                   font_family, font_size, font_color, bg_attachment_id, bg_overlay, bg_color,
                    title_font_family, title_font_size, title_color, children_collapsed
             FROM graph_node WHERE project_id=$p ORDER BY rowid;
             """;
@@ -283,10 +284,11 @@ public sealed class Database : IDisposable
                 FontColor = r.IsDBNull(13) ? null : r.GetString(13),
                 BackgroundAttachmentId = r.IsDBNull(14) ? null : r.GetString(14),
                 BackgroundOverlay = r.IsDBNull(15) ? 0.35 : r.GetDouble(15),
-                TitleFontFamily = r.IsDBNull(16) ? null : r.GetString(16),
-                TitleFontSize = r.IsDBNull(17) ? null : r.GetDouble(17),
-                TitleColor = r.IsDBNull(18) ? null : r.GetString(18),
-                IsChildrenCollapsed = !r.IsDBNull(19) && r.GetInt64(19) != 0
+                BackgroundColor = r.IsDBNull(16) ? null : r.GetString(16),
+                TitleFontFamily = r.IsDBNull(17) ? null : r.GetString(17),
+                TitleFontSize = r.IsDBNull(18) ? null : r.GetDouble(18),
+                TitleColor = r.IsDBNull(19) ? null : r.GetString(19),
+                IsChildrenCollapsed = !r.IsDBNull(20) && r.GetInt64(20) != 0
             });
         }
         return list;
@@ -362,10 +364,11 @@ public sealed class Database : IDisposable
         cmd.Transaction = tx;
         cmd.CommandText = """
             INSERT INTO graph_node (id, project_id, x, y, width, height, title, node_type, url, content, is_collapsed,
-                                    font_family, font_size, font_color, bg_attachment_id, bg_overlay,
+                                    font_family, font_size, font_color, bg_attachment_id, bg_overlay, bg_color,
                                     title_font_family, title_font_size, title_color, children_collapsed)
             VALUES ($id, $pid, $x, $y, $w, $h, $title, $type, $url, $content, $collapsed,
-                    $font, $fontSize, $fontColor, $bg, $overlay, $tfont, $tfontSize, $tcolor, $childrenCollapsed)
+                    $font, $fontSize, $fontColor, $bg, $overlay, $bgColor,
+                    $tfont, $tfontSize, $tcolor, $childrenCollapsed)
             ON CONFLICT(id) DO UPDATE SET
                 project_id=excluded.project_id,
                 x=excluded.x, y=excluded.y,
@@ -375,7 +378,7 @@ public sealed class Database : IDisposable
                 is_collapsed=excluded.is_collapsed,
                 font_family=excluded.font_family, font_size=excluded.font_size,
                 font_color=excluded.font_color, bg_attachment_id=excluded.bg_attachment_id,
-                bg_overlay=excluded.bg_overlay,
+                bg_overlay=excluded.bg_overlay, bg_color=excluded.bg_color,
                 title_font_family=excluded.title_font_family, title_font_size=excluded.title_font_size,
                 title_color=excluded.title_color, children_collapsed=excluded.children_collapsed;
             """;
@@ -395,6 +398,7 @@ public sealed class Database : IDisposable
         cmd.Parameters.AddWithValue("$fontColor", (object?)n.FontColor ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$bg", (object?)n.BackgroundAttachmentId ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$overlay", n.BackgroundOverlay);
+        cmd.Parameters.AddWithValue("$bgColor", (object?)n.BackgroundColor ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$tfont", (object?)n.TitleFontFamily ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$tfontSize", (object?)n.TitleFontSize ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$tcolor", (object?)n.TitleColor ?? DBNull.Value);
@@ -402,13 +406,13 @@ public sealed class Database : IDisposable
         cmd.ExecuteNonQuery();
     }
 
-    /// <summary>只更新样式字段（字体、字色、背景图、遮罩）。</summary>
+    /// <summary>只更新样式字段（字体、字色、背景图、背景色、遮罩）。</summary>
     public void UpdateNodeStyle(GraphNode n)
     {
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = """
             UPDATE graph_node SET font_family=$font, font_size=$fontSize, font_color=$fontColor,
-                                  bg_attachment_id=$bg, bg_overlay=$overlay,
+                                  bg_attachment_id=$bg, bg_overlay=$overlay, bg_color=$bgColor,
                                   title_font_family=$tfont, title_font_size=$tfontSize, title_color=$tcolor
             WHERE id=$id;
             """;
@@ -416,6 +420,7 @@ public sealed class Database : IDisposable
         cmd.Parameters.AddWithValue("$fontSize", (object?)n.FontSize ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$fontColor", (object?)n.FontColor ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$bg", (object?)n.BackgroundAttachmentId ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$bgColor", (object?)n.BackgroundColor ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$overlay", n.BackgroundOverlay);
         cmd.Parameters.AddWithValue("$tfont", (object?)n.TitleFontFamily ?? DBNull.Value);
         cmd.Parameters.AddWithValue("$tfontSize", (object?)n.TitleFontSize ?? DBNull.Value);

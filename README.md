@@ -100,13 +100,17 @@ Web 节点支持 http/https/file:// 本地 html；地址栏跳转、页内点链
 - 标题：字体（系统字体下拉，也可手输）、字号 8–22、颜色（8 个预设色块 + `#RRGGBB`）
 - 正文：字体、字号 8–96、字色（12 个预设色块 + `#RRGGBB`）
 - 背景图片：PNG / JPG / GIF / BMP / WebP / SVG，20MB 上限
+- 背景色：12 个预设色块 + `#RRGGBB`，留空或点「跟随皮肤」恢复
 - 背景遮罩：0–0.9 滑杆，越大文字越清楚
+
+背景色单独设置时就是内容区的底色（文本节点铺在 `RichTextBox` 上、Markdown 节点铺在源码框和右侧预览的 `body` 上）；
+同时设了背景图时，它改充当压在图上的遮罩色——这样"图 + 同色系蒙版"能直接调出来，不必再挑黑或白的遮罩。
 
 标题字号上限压到 22 是因为标题栏固定 30px 高，再大就会被裁切；标题默认仍是 12px 半粗 + 皮肤标题色。
 字体留空（或填成与皮肤默认字体相同的值）表示跟随皮肤，换皮肤时会一起变。
 
 样式按节点保存到 `graph_node` 的
-`font_family / font_size / font_color / title_font_family / title_font_size / title_color / bg_attachment_id / bg_overlay` 列，
+`font_family / font_size / font_color / title_font_family / title_font_size / title_color / bg_attachment_id / bg_overlay / bg_color` 列，
 打开旧库时自动 `ALTER TABLE` 补列，旧数据不受影响。
 
 样式面板里的可编辑下拉与滚动条都自绘了模板：系统 Aero2 模板把输入区和滚动条写死成白色，在深色/赛博朋克皮肤下会露白。

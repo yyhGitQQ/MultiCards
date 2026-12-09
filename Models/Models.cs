@@ -34,6 +34,8 @@ public class GraphNode
     public string? FontColor { get; set; }
     /// <summary>背景图片对应的附件 id（附件存在 node_attachment 里，保持单 db 持久化）。</summary>
     public string? BackgroundAttachmentId { get; set; }
+    /// <summary>背景色 #RRGGBB（为空表示跟随皮肤）。设了背景图时它会作为压在图上的遮罩色。</summary>
+    public string? BackgroundColor { get; set; }
     /// <summary>背景图片之上的遮罩不透明度 0~0.9，越大文字越清楚。</summary>
     public double BackgroundOverlay { get; set; } = 0.35;
 

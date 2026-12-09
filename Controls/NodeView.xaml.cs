@@ -81,6 +81,7 @@ public partial class NodeView : UserControl
         BuildContent();
         BuildColorSwatches();
         BuildTitleColorSwatches();
+        BuildBgColorSwatches();
         ApplyNodeStyle();
         RefreshChildToggle();
         RefreshAttachmentList();
@@ -988,27 +989,29 @@ public partial class NodeView : UserControl
 
     private void ApplyEditorBackground()
     {
+        // 背景色是底色；设了背景图时，它同时充当压在图上的遮罩色（没有就按皮肤取黑/白）
+        var color = ParseColor(Node.BackgroundColor);
+        var bitmap = EnsureBackgroundLoaded();
+        var overlay = color ?? (CurrentSkin.IsDark ? Colors.Black : Colors.White);
+
         if (_richEditor != null)
         {
-            var richBitmap = EnsureBackgroundLoaded();
-            if (richBitmap == null)
-                _richEditor.SetResourceReference(RichTextBox.BackgroundProperty, "Theme.EditorBg");
+            if (bitmap != null)
+                _richEditor.Background = NodeImages.BuildBrush(bitmap, overlay, Node.BackgroundOverlay);
+            else if (color != null)
+                _richEditor.Background = new SolidColorBrush(color.Value);
             else
-                _richEditor.Background = NodeImages.BuildBrush(richBitmap,
-                    CurrentSkin.IsDark ? Colors.Black : Colors.White, Node.BackgroundOverlay);
+                _richEditor.SetResourceReference(RichTextBox.BackgroundProperty, "Theme.EditorBg");
         }
 
         if (_editor == null) return;
 
-        var bitmap = EnsureBackgroundLoaded();
-        if (bitmap == null)
-        {
+        if (bitmap != null)
+            _editor.Background = NodeImages.BuildBrush(bitmap, overlay, Node.BackgroundOverlay);
+        else if (color != null)
+            _editor.Background = new SolidColorBrush(color.Value);
+        else
             _editor.SetResourceReference(TextBox.BackgroundProperty, "Theme.EditorBg");
-            return;
-        }
-
-        var overlay = CurrentSkin.IsDark ? Colors.Black : Colors.White;
-        _editor.Background = NodeImages.BuildBrush(bitmap, overlay, Node.BackgroundOverlay);
     }
 
     /// <summary>按附件 id 懒加载背景图（位图或 SVG 光栅化）。</summary>
@@ -1100,6 +1103,40 @@ public partial class NodeView : UserControl
                 e.Handled = true;
             };
             TitleColorSwatches.Children.Add(swatch);
+        }
+    }
+
+    /// <summary>背景色色板：深色打底 + 几个高饱和，配合深色皮肤和浅色皮肤都能用。</summary>
+    private void BuildBgColorSwatches()
+    {
+        string[] presets =
+        {
+            "#0B1020", "#111827", "#1E293B", "#334155",
+            "#0F172A", "#F8FAFC", "#FDE68A", "#FBCFE8",
+            "#0E4D64", "#3B0764", "#7F1D1D", "#14532D"
+        };
+
+        foreach (var hex in presets)
+        {
+            var color = ParseColor(hex) ?? Colors.Black;
+            var swatch = new Border
+            {
+                Width = 18,
+                Height = 18,
+                CornerRadius = new CornerRadius(4),
+                Margin = new Thickness(0, 0, 5, 5),
+                Background = new SolidColorBrush(color),
+                BorderThickness = new Thickness(1),
+                Cursor = Cursors.Hand,
+                ToolTip = hex
+            };
+            swatch.SetResourceReference(Border.BorderBrushProperty, "Theme.ChipBorder");
+            swatch.MouseLeftButtonDown += (_, e) =>
+            {
+                ApplyBackgroundColor(color);
+                e.Handled = true;
+            };
+            BgColorSwatches.Children.Add(swatch);
         }
     }
 
@@ -1453,6 +1490,7 @@ public partial class NodeView : UserControl
             SizeCombo.Text = (Node.FontSize ?? 13).ToString("0.#");
             HexBox.Text = Node.FontColor ?? ColorToHex(CurrentSkin.EditorFg);
             OverlaySlider.Value = Math.Clamp(Node.BackgroundOverlay, 0, 0.9);
+            BgColorHexBox.Text = Node.BackgroundColor ?? "";
 
             var bitmap = EnsureBackgroundLoaded();
             BackgroundInfo.Text = string.IsNullOrWhiteSpace(Node.BackgroundAttachmentId)
@@ -1630,6 +1668,49 @@ public partial class NodeView : UserControl
         _host.SaveNodeStyle(this);
     }
 
+    private void ApplyBgColor_Click(object sender, RoutedEventArgs e)
+    {
+        var text = (BgColorHexBox.Text ?? "").Trim();
+        if (text.Length == 0)
+        {
+            ClearBackgroundColor();
+            return;
+        }
+
+        var color = ParseColor(text);
+        if (color == null)
+        {
+            MessageBox.Show("颜色格式应形如 #RRGGBB。留空表示跟随皮肤。", "节点样式", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        ApplyBackgroundColor(color.Value);
+    }
+
+    private void ClearBgColor_Click(object sender, RoutedEventArgs e) => ClearBackgroundColor();
+
+    private void ApplyBackgroundColor(Color color)
+    {
+        Node.BackgroundColor = ColorToHex(color);
+        BgColorHexBox.Text = Node.BackgroundColor;
+        ApplyNodeStyle();
+        _host.SaveNodeStyle(this);
+        _host.SetStatusFor($"背景色：{Node.BackgroundColor}");
+    }
+
+    private void ClearBackgroundColor()
+    {
+        if (string.IsNullOrWhiteSpace(Node.BackgroundColor))
+        {
+            BgColorHexBox.Text = "";
+            return;
+        }
+        Node.BackgroundColor = null;
+        BgColorHexBox.Text = "";
+        ApplyNodeStyle();
+        _host.SaveNodeStyle(this);
+        _host.SetStatusFor("背景色已恢复为跟随皮肤");
+    }
+
     private void PickBackground_Click(object sender, RoutedEventArgs e)
     {
         if (!_host.HasProject) return;
@@ -1724,6 +1805,7 @@ public partial class NodeView : UserControl
         Node.TitleFontFamily = null;
         Node.TitleFontSize = null;
         Node.TitleColor = null;
+        Node.BackgroundColor = null;
         Node.BackgroundOverlay = 0.35;
         _host.SaveNodeStyle(this);
         ApplyNodeStyle();
@@ -2176,6 +2258,8 @@ public sealed class MarkdownStyle
     public string QuoteBg { get; init; } = "#f8fafc";
     public string QuoteFg { get; init; } = "#475569";
     public string? BackgroundImage { get; init; }
+    /// <summary>节点背景色（#RRGGBB）。为空时预览用 skin 自己的底色。</summary>
+    public string? BackgroundColor { get; init; }
     public string OverlayColor { get; init; } = "rgba(255,255,255,0.35)";
 
     public static MarkdownStyle Create(Skin skin, GraphNode node, string? backgroundDataUri, string fontFamily)
@@ -2184,6 +2268,9 @@ public sealed class MarkdownStyle
         var heading = node.FontColor ?? (skin.IsDark ? "#F8FAFC" : "#0F172A");
         var border = NodeView.ColorToHex(skin.TitleBorder is SolidColorBrush b ? b.Color : Colors.Gray);
         var link = NodeView.ColorToHex(skin.Accent is SolidColorBrush a ? a.Color : Colors.DodgerBlue);
+        var bgColor = node.BackgroundColor;
+        var overlayBase = (bgColor != null ? NodeView.ParseColor(bgColor) : null)
+                          ?? (skin.IsDark ? Colors.Black : Colors.White);
 
         return new MarkdownStyle
         {
@@ -2201,17 +2288,21 @@ public sealed class MarkdownStyle
             QuoteBg = skin.IsDark ? "rgba(255,255,255,0.05)" : "#F8FAFC",
             QuoteFg = skin.IsDark ? "#B6C6D8" : "#475569",
             BackgroundImage = backgroundDataUri,
-            OverlayColor = skin.IsDark
-                ? $"rgba(0,0,0,{Math.Clamp(node.BackgroundOverlay, 0, 0.95):0.##})"
-                : $"rgba(255,255,255,{Math.Clamp(node.BackgroundOverlay, 0, 0.95):0.##})"
+            BackgroundColor = bgColor,
+            OverlayColor = $"rgba({overlayBase.R},{overlayBase.G},{overlayBase.B},{Math.Clamp(node.BackgroundOverlay, 0, 0.95):0.##})"
         };
     }
 
     private string BackgroundCss()
     {
-        if (string.IsNullOrEmpty(BackgroundImage)) return "";
-        return $"background-image:linear-gradient({OverlayColor},{OverlayColor}),url({BackgroundImage});" +
-               "background-size:cover;background-position:center center;background-repeat:no-repeat;";
+        var parts = new List<string>();
+        if (!string.IsNullOrEmpty(BackgroundColor)) parts.Add($"background-color:{BackgroundColor};");
+        if (!string.IsNullOrEmpty(BackgroundImage))
+        {
+            parts.Add($"background-image:linear-gradient({OverlayColor},{OverlayColor}),url({BackgroundImage});" +
+                      "background-size:cover;background-position:center center;background-repeat:no-repeat;");
+        }
+        return string.Concat(parts);
     }
 
     public string ToCss() => $$"""
