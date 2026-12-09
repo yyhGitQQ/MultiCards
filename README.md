@@ -38,6 +38,8 @@ Services/WebViewManager.cs    WebView2 懒加载 + LRU 回收 + attachment:// �
 Services/Debouncer.cs         防抖保存
 Services/MimeTypes.cs         MIME 推断与大小格式化
 Services/Themes.cs            皮肤目录（11 套配色 + 画布底纹）与资源注入
+Services/SkinConfig.cs        skins.xml 读写：内置配色 ↔ 配置文件的序列化与解析
+Services/BrushFactory.cs      颜色文本语法（纯色 / 线性渐变 / 径向渐变 / 网格线）的解析与回写
 Services/NodeImages.cs        背景图加载：位图解码 + SVG 光栅化 + 遮罩合成
 ```
 
@@ -112,6 +114,9 @@ Web 节点支持 http/https/file:// 本地 html；地址栏跳转、页内点链
 熔岩 / 午夜蓝 / 蒸汽波 / 蒸汽铜带网格）、节点外壳与标题栏、文本区、强调色、连线色、Markdown 预览配色；羊皮纸 / 蒸汽铜 / 樱粉
 会把 Markdown 预览和源码区换成衬线字体。
 
+这 11 套只是出厂默认值：所有配色都在 `%LOCALAPPDATA%\MultiCards\skins.xml` 里，改完点「重载」即时生效，
+颜色支持纯色与渐变。详见下面的「皮肤配置文件」。
+
 **节点字体**：文本 / Markdown 节点标题栏的「Aa」按钮打开样式面板，里面分成两组——**标题**和**正文**，
 互不影响：
 
@@ -137,6 +142,52 @@ Web 节点支持 http/https/file:// 本地 html；地址栏跳转、页内点链
 文本节点的编辑器是 WPF `RichTextBox`，WPF 本身不支持 SVG，所以用 Svg.Skia 先把矢量图光栅化成长边 1200px 的位图，
 再叠半透明遮罩合成 `DrawingBrush`。预览里的 SVG 保持矢量（缩放不糊），编辑器里是位图。
 背景图本身存成该节点的附件（`node_attachment` BLOB），所以工程依然是一个 db 文件；在附件面板里删掉它，背景会自动解除引用。
+
+## 皮肤配置文件（skins.xml）
+
+上面 11 套皮肤只是"出厂默认"。真正的配色放在外部配置文件里：
+
+```
+%LOCALAPPDATA%\MultiCards\skins.xml
+```
+
+首次运行会自动按内置配色生成一份（UTF-8 带 BOM，方便记事本打开中文不乱码），之后这个文件就是唯一数据源。
+工具栏「XML」直接用系统默认程序打开它，「重载」重新读取并立即套用到当前工程，不用重启程序。
+
+文件长这样，每套皮肤一个 `<Skin>`，颜色既可以写在 `canvas` 这类属性上，也可以写成 `<Color key="..." value="..."/>` 子元素：
+
+```xml
+<Skin id="cyberpunk" name="赛博朋克" dark="true"
+      canvas="linear(45): #0A0614, #1A0B33, #07121F"
+      grid="#2A0E4F" gridStep="44">
+  <Color key="Accent" value="#00F0FF" />
+  <Color key="TitleFg" value="#FF4FD8" />
+  ...
+</Skin>
+```
+
+**颜色值语法**（纯色与渐变混用，随手就能调出炫的效果）：
+
+| 写法 | 含义 |
+| --- | --- |
+| `#RRGGBB` | 纯色 |
+| `#AARRGGBB` | 带透明度的纯色（网格线常用半透明，如 `#3AFF71CE`） |
+| `linear(45): #0077B6, #FF00FF` | 线性渐变，括号里是角度（0 = 从左到右，90 = 从上到下，可省略，默认 45） |
+| `linear: #0A0614, #1A0B33, #07121F` | 三段渐变，颜色越多越平滑 |
+| `radial: #FFFFFF, #123456` | 径向渐变 |
+
+**属性说明**：`canvas` 是画布底色（纯色或渐变），`grid` 是网格线颜色（留空则没有网格），`gridStep` 是网格边长（像素），
+`editorFont` / `markdownFont` 是文本区与 Markdown 预览的字体栈。属性里没写的项沿用内置值，`<Color>` 里不认识的 key
+或解析不了的值不会被当成错误——只在 `%LOCALAPPDATA%\MultiCards\logs\app.log` 里写一条警告，然后继续用默认值。
+
+底色和网格是两层画的（底色铺满整个视口，网格是只有线条的透明平铺层），所以渐变不会被 44px 的方格切成棋盘。
+顺序也是固定的：底色 → 网格 → 工程背景图 → 节点。
+
+## 工程画布背景图
+
+工具栏「画布背景」或画布右键菜单「设置画布背景…」给当前工程挑一张背景图（PNG / JPG / GIF / WEBP / BMP / SVG，20MB 上限）。
+存进 `project_asset` 表（`kind = 'canvas-bg'`，`data` 是 BLOB），随工程走：换机器只要拷 db，背景图照样在。
+图固定在视口里，不随拖动平移、不随缩放变形，铺在底纹之上、节点之下；右键「清除画布背景」即可去掉。
 
 ## 正文插入图片
 

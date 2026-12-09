@@ -115,6 +115,17 @@ public sealed class Database : IDisposable
             CREATE INDEX IF NOT EXISTS idx_node_project ON graph_node(project_id);
             CREATE INDEX IF NOT EXISTS idx_link_project ON graph_link(project_id);
             CREATE INDEX IF NOT EXISTS idx_attach_node ON node_attachment(node_id);
+
+            CREATE TABLE IF NOT EXISTS project_asset (
+                project_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                name TEXT,
+                mime_type TEXT,
+                size INTEGER NOT NULL DEFAULT 0,
+                data BLOB NOT NULL,
+                updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY (project_id, kind)
+            );
             """);
     }
 
@@ -674,6 +685,63 @@ public sealed class Database : IDisposable
         using var cmd = _connection.CreateCommand();
         cmd.CommandText = "DELETE FROM node_attachment WHERE id=$id;";
         cmd.Parameters.AddWithValue("$id", attachmentId);
+        cmd.ExecuteNonQuery();
+    }
+
+    #endregion
+
+    #region 工程级资源（画布背景图等）
+
+    /// <summary>工程级二进制资源一次性存进 db，保证「一个 db 就是整个工程」。</summary>
+    public void SaveProjectAsset(string kind, string? name, string? mime, byte[] data)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = """
+            INSERT INTO project_asset (project_id, kind, name, mime_type, size, data, updated_at)
+            VALUES ($p, $k, $name, $mime, $size, $data, CURRENT_TIMESTAMP)
+            ON CONFLICT(project_id, kind) DO UPDATE SET
+                name=excluded.name, mime_type=excluded.mime_type,
+                size=excluded.size, data=excluded.data, updated_at=CURRENT_TIMESTAMP;
+            """;
+        cmd.Parameters.AddWithValue("$p", ProjectId);
+        cmd.Parameters.AddWithValue("$k", kind);
+        cmd.Parameters.AddWithValue("$name", (object?)name ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$mime", (object?)mime ?? DBNull.Value);
+        cmd.Parameters.AddWithValue("$size", data.Length);
+        cmd.Parameters.AddWithValue("$data", data);
+        cmd.ExecuteNonQuery();
+    }
+
+    public (byte[] Data, string? Name, string? Mime)? LoadProjectAsset(string kind)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = "SELECT data, name, mime_type FROM project_asset WHERE project_id=$p AND kind=$k;";
+        cmd.Parameters.AddWithValue("$p", ProjectId);
+        cmd.Parameters.AddWithValue("$k", kind);
+        using var r = cmd.ExecuteReader();
+        if (!r.Read()) return null;
+        var data = r.IsDBNull(0) ? Array.Empty<byte>() : (byte[])r[0];
+        var name = r.IsDBNull(1) ? null : r.GetString(1);
+        var mime = r.IsDBNull(2) ? null : r.GetString(2);
+        return (data, name, mime);
+    }
+
+    public string? LoadProjectAssetName(string kind)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = "SELECT name FROM project_asset WHERE project_id=$p AND kind=$k;";
+        cmd.Parameters.AddWithValue("$p", ProjectId);
+        cmd.Parameters.AddWithValue("$k", kind);
+        var value = cmd.ExecuteScalar();
+        return value == null || value == DBNull.Value ? null : (string)value;
+    }
+
+    public void DeleteProjectAsset(string kind)
+    {
+        using var cmd = _connection.CreateCommand();
+        cmd.CommandText = "DELETE FROM project_asset WHERE project_id=$p AND kind=$k;";
+        cmd.Parameters.AddWithValue("$p", ProjectId);
+        cmd.Parameters.AddWithValue("$k", kind);
         cmd.ExecuteNonQuery();
     }
 

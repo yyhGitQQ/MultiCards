@@ -51,8 +51,10 @@
                 <TextBlock DockPanel.Dock="Right" x:Name="ZoomText" Text="缩放 100%" VerticalAlignment="Center"
                            Foreground="{DynamicResource Theme.StatusFg}" FontSize="12" Margin="10,0,4,0"/>
                 <TextBlock DockPanel.Dock="Right" x:Name="StatusText" VerticalAlignment="Center" Margin="10,0,0,0"
-                           MaxWidth="330" TextTrimming="CharacterEllipsis" FontSize="12"
+                           MaxWidth="240" TextTrimming="CharacterEllipsis" FontSize="12"
                            Foreground="{DynamicResource Theme.StatusFg}"/>
+                <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
+                              Focusable="False" Padding="0">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                     <Button Content="新建工程" Style="{StaticResource ToolButton}" Click="NewProject_Click"/>
                     <Button Content="打开工程" Style="{StaticResource ToolButton}" Click="OpenProject_Click"/>
@@ -73,7 +75,15 @@
                     <ComboBox x:Name="SkinCombo" Width="118" Height="26" FontSize="12" VerticalContentAlignment="Center"
                               DisplayMemberPath="Name" SelectionChanged="SkinCombo_SelectionChanged"
                               ToolTip="切换工程皮肤（会随工程一起保存）"/>
+                    <Button Content="XML" Style="{StaticResource ToolButton}" Margin="6,0,6,0" Click="SkinXml_Click"
+                            ToolTip="打开 %LOCALAPPDATA%\MultiCards\skins.xml 编辑配色（支持纯色与渐变）"/>
+                    <Button Content="重载" Style="{StaticResource ToolButton}" Click="ReloadSkins_Click"
+                            ToolTip="重新读取 skins.xml 并立即套用"/>
+                    <Border Style="{StaticResource ToolDivider}"/>
+                    <Button Content="画布背景" Style="{StaticResource ToolButton}" Click="CanvasBackground_Click"
+                            ToolTip="给当前工程设置画布背景图（PNG / JPG / SVG，存进 db）"/>
                 </StackPanel>
+                </ScrollViewer>
             </DockPanel>
         </Border>
 
@@ -127,18 +137,25 @@
                 MouseWheel="Viewport_MouseWheel"
                 MouseRightButtonUp="Viewport_MouseRightButtonUp"
                 SizeChanged="Viewport_SizeChanged">
-            <Canvas x:Name="WorldCanvas" Background="Transparent" Width="6000" Height="4500"
-                    HorizontalAlignment="Left" VerticalAlignment="Top">
-                <Canvas.RenderTransform>
-                    <TransformGroup>
-                        <ScaleTransform x:Name="WorldScale" ScaleX="1" ScaleY="1"/>
-                        <TranslateTransform x:Name="WorldTranslate" X="60" Y="60"/>
-                    </TransformGroup>
-                </Canvas.RenderTransform>
-                <Canvas x:Name="LinkCanvas" Width="6000" Height="4500"/>
-                <Canvas x:Name="NodeLayer" Width="6000" Height="4500"/>
-                <Canvas x:Name="GhostCanvas" Width="6000" Height="4500" IsHitTestVisible="False"/>
-            </Canvas>
+            <Grid>
+                <!-- 画布网格：只画线、底透明，铺在底色之上、背景图与节点之下 -->
+                <Border Background="{DynamicResource Theme.CanvasGrid}" IsHitTestVisible="False"/>
+                <!-- 工程画布背景图：不跟画布一起平移缩放，铺在底纹之上、节点之下 -->
+                <Image x:Name="CanvasBgImage" Stretch="UniformToFill" Opacity="0.9"
+                       IsHitTestVisible="False" Visibility="Collapsed"/>
+                <Canvas x:Name="WorldCanvas" Background="Transparent" Width="6000" Height="4500"
+                        HorizontalAlignment="Left" VerticalAlignment="Top">
+                    <Canvas.RenderTransform>
+                        <TransformGroup>
+                            <ScaleTransform x:Name="WorldScale" ScaleX="1" ScaleY="1"/>
+                            <TranslateTransform x:Name="WorldTranslate" X="60" Y="60"/>
+                        </TransformGroup>
+                    </Canvas.RenderTransform>
+                    <Canvas x:Name="LinkCanvas" Width="6000" Height="4500"/>
+                    <Canvas x:Name="NodeLayer" Width="6000" Height="4500"/>
+                    <Canvas x:Name="GhostCanvas" Width="6000" Height="4500" IsHitTestVisible="False"/>
+                </Canvas>
+            </Grid>
         </Border>
     </DockPanel>
 </Window>

@@ -33,4 +33,6 @@ public static class Log
     {
         Write(exception == null ? message : message + Environment.NewLine + exception);
     }
+
+    public static void Warn(string message) => Write("[警告] " + message);
 }

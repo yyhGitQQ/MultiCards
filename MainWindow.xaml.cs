@@ -104,6 +104,8 @@ public partial class MainWindow : Window
 
         InitializeComponent();
 
+        ReloadSkinCombo();
+
         foreach (var skin in ThemeManager.All) SkinCombo.Items.Add(skin);
         SkinCombo.SelectedItem = ThemeManager.Current;
         SyncZoomCombo();
@@ -296,6 +298,7 @@ public partial class MainWindow : Window
         Title = $"MultiCards — {IOPath.GetFileName(session.Path)}  ({session.Path})";
 
         ApplySkin(ThemeManager.Find(_db.LoadSkin()) ?? ThemeManager.Default, persist: false);
+        ApplyProjectBackground();
 
         if (!session.Loaded)
         {
@@ -785,6 +788,51 @@ public partial class MainWindow : Window
 
     #region 皮肤
 
+    /// <summary>按 ThemeManager 当前列表重建下拉框（重载配置文件后也要走一遍）。</summary>
+    private void ReloadSkinCombo()
+    {
+        _suppressSkinEvent = true;
+        try
+        {
+            var current = ThemeManager.Current;
+            SkinCombo.Items.Clear();
+            foreach (var skin in ThemeManager.All) SkinCombo.Items.Add(skin);
+            SkinCombo.SelectedItem = current;
+        }
+        finally
+        {
+            _suppressSkinEvent = false;
+        }
+    }
+
+    private void SkinXml_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            if (!File.Exists(SkinConfig.FilePath)) SkinConfig.Save(ThemeManager.All);
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(SkinConfig.FilePath)
+            {
+                UseShellExecute = true
+            });
+            SetStatus("已打开 skin.xml，改完点「重载」");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("打开皮肤配置失败：" + ex.Message, "MultiCards", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ReloadSkins_Click(object sender, RoutedEventArgs e)
+    {
+        var activeId = _activeSession?.Db.LoadSkin();
+        ThemeManager.Reload();
+        ReloadSkinCombo();
+
+        var skin = ThemeManager.Find(activeId) ?? ThemeManager.Default;
+        ApplySkin(skin, persist: false);
+        SetStatus($"已重新加载皮肤配置：{skin.Name}（共 {ThemeManager.All.Count} 套）");
+    }
+
     private void SkinCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressSkinEvent) return;
@@ -814,6 +862,103 @@ public partial class MainWindow : Window
         {
             try { _db!.SaveSkin(skin.Id); }
             catch (Exception ex) { Log.Error("保存皮肤失败", ex); }
+        }
+    }
+
+    #endregion
+
+    #region 工程画布背景
+
+    private const string CanvasBgKind = "canvas-bg";
+
+    private void CanvasBackground_Click(object sender, RoutedEventArgs e) => ChooseCanvasBackground();
+
+    /// <summary>选图 → 存进 db 的 project_asset → 立刻套到视口。</summary>
+    private void ChooseCanvasBackground()
+    {
+        if (_db == null)
+        {
+            SetStatus("先打开一个工程再设置画布背景");
+            return;
+        }
+
+        var dlg = new OpenFileDialog
+        {
+            Title = "选择画布背景图",
+            Filter = "图片（PNG / JPG / GIF / WebP / BMP / SVG）|*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp;*.svg|所有文件|*.*"
+        };
+        if (dlg.ShowDialog(this) != true) return;
+
+        try
+        {
+            var info = new FileInfo(dlg.FileName);
+            if (info.Length > 20L * 1024 * 1024)
+            {
+                MessageBox.Show("背景图不要超过 20MB。", "MultiCards", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            var bytes = File.ReadAllBytes(dlg.FileName);
+            var bitmap = NodeImages.Load(bytes, info.Name);
+            if (bitmap == null)
+            {
+                MessageBox.Show("这张图读不出来，换一张试试。", "MultiCards", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
+            }
+
+            _db.SaveProjectAsset(CanvasBgKind, info.Name, MimeTypes.FromFileName(info.Name), bytes);
+            ApplyProjectBackground();
+            SetStatus("画布背景：" + info.Name + "（已存进工程库）");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("设置画布背景失败：" + ex.Message, "MultiCards", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private void ClearCanvasBackground()
+    {
+        if (_db == null) return;
+        try
+        {
+            _db.DeleteProjectAsset(CanvasBgKind);
+            ApplyProjectBackground();
+            SetStatus("已清除画布背景");
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("清除画布背景失败：" + ex.Message, "MultiCards", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    /// <summary>按当前工程的 db 状态决定视口里那层背景图显不显示。</summary>
+    private void ApplyProjectBackground()
+    {
+        if (_db == null)
+        {
+            CanvasBgImage.Source = null;
+            CanvasBgImage.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        try
+        {
+            var asset = _db.LoadProjectAsset(CanvasBgKind);
+            if (asset == null || asset.Value.Data.Length == 0)
+            {
+                CanvasBgImage.Source = null;
+                CanvasBgImage.Visibility = Visibility.Collapsed;
+                return;
+            }
+
+            var bitmap = NodeImages.Load(asset.Value.Data, asset.Value.Mime ?? asset.Value.Name);
+            CanvasBgImage.Source = bitmap;
+            CanvasBgImage.Visibility = bitmap == null ? Visibility.Collapsed : Visibility.Visible;
+        }
+        catch (Exception ex)
+        {
+            Log.Error("加载画布背景失败", ex);
+            CanvasBgImage.Visibility = Visibility.Collapsed;
         }
     }
 
@@ -1322,6 +1467,13 @@ public partial class MainWindow : Window
         menu.Items.Add(web);
         menu.Items.Add(text);
         menu.Items.Add(markdown);
+        menu.Items.Add(new Separator());
+        var setBg = new MenuItem { Header = "设置画布背景…" };
+        setBg.Click += (_, _) => ChooseCanvasBackground();
+        var clearBg = new MenuItem { Header = "清除画布背景" };
+        clearBg.Click += (_, _) => ClearCanvasBackground();
+        menu.Items.Add(setBg);
+        menu.Items.Add(clearBg);
         if (_selectedNode != null)
         {
             menu.Items.Add(new Separator());
