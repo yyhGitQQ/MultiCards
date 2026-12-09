@@ -2050,6 +2050,8 @@ public partial class NodeView : UserControl
     {
         ApplyNodeStyle();
         SetSelected(_isSelected);
+        // 预览是自带的 HTML，背景色写在 CSS 里，换皮肤后必须重渲染，否则右半块还是旧皮肤的底色
+        RenderPreview();
         BackgroundInfo.Text = string.IsNullOrWhiteSpace(Node.BackgroundAttachmentId)
             ? "未设置背景图片"
             : (_backgroundName ?? "背景图");

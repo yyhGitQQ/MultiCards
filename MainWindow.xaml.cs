@@ -1764,6 +1764,16 @@ public partial class MainWindow : Window
             return;
         }
 
+        // 方向键上下 = 缩放：上放大、下缩小，以视口中心为基准；按住 Ctrl 步进更大
+        if (!editingText && (e.Key == Key.Up || e.Key == Key.Down))
+        {
+            var step = (Keyboard.Modifiers & ModifierKeys.Control) != 0 ? 1.25 : 1.1;
+            SetZoomAtCenter(e.Key == Key.Up ? _zoom * step : _zoom / step);
+            SetStatus(e.Key == Key.Up ? $"放大到 {_zoom * 100:0}%" : $"缩小到 {_zoom * 100:0}%");
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.S && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             SaveAll();
