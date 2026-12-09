@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace MultiCards.Controls;
 
@@ -14,6 +15,10 @@ public class RibbonGroup : ContentControl
         DependencyProperty.Register(nameof(Header), typeof(string), typeof(RibbonGroup),
             new PropertyMetadata(string.Empty));
 
+    public static readonly DependencyProperty IconProperty =
+        DependencyProperty.Register(nameof(Icon), typeof(Geometry), typeof(RibbonGroup),
+            new PropertyMetadata(null));
+
     public static readonly DependencyProperty IsCollapsedProperty =
         DependencyProperty.Register(nameof(IsCollapsed), typeof(bool), typeof(RibbonGroup),
             new PropertyMetadata(false));
@@ -23,6 +28,13 @@ public class RibbonGroup : ContentControl
     {
         get => (string)GetValue(HeaderProperty);
         set => SetValue(HeaderProperty, value);
+    }
+
+    /// <summary>组名前的图标（16×16 坐标系的线稿，颜色由模板决定）。</summary>
+    public Geometry? Icon
+    {
+        get => (Geometry?)GetValue(IconProperty);
+        set => SetValue(IconProperty, value);
     }
 
     /// <summary>是否折叠。</summary>

@@ -101,29 +101,28 @@
 
             <!-- 折叠后的窄条：竖排组名 + 右向箭头，点一下展开 -->
             <Style x:Key="FoldedChip" TargetType="ToggleButton">
-                <Setter Property="Width" Value="26"/>
+                <Setter Property="Width" Value="42"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Focusable" Value="False"/>
                 <Setter Property="Foreground" Value="{DynamicResource Theme.BtnFg}"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="ToggleButton">
-                            <Border x:Name="Bd" Background="Transparent" CornerRadius="5" Margin="1,0">
-                                <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
-                                    <TextBlock Text="{TemplateBinding Content}" FontSize="10.5"
-                                               Foreground="{DynamicResource Theme.StatusFg}"
-                                               HorizontalAlignment="Center" TextAlignment="Center">
-                                        <TextBlock.LayoutTransform>
-                                            <RotateTransform Angle="-90"/>
-                                        </TextBlock.LayoutTransform>
-                                    </TextBlock>
-                                    <TextBlock Text="▸" FontSize="9" HorizontalAlignment="Center" Margin="0,6,0,0"
-                                               Foreground="{DynamicResource Theme.StatusFg}"/>
-                                </StackPanel>
+                            <Border x:Name="Bd" Background="Transparent" CornerRadius="6" Margin="1,0">
+                                <!-- 折叠态只留一个大图标，不再竖排组名 -->
+                                <Path x:Name="ChipIcon" Width="30" Height="30"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Stretch="Uniform"
+                                      Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                      Stroke="{DynamicResource Theme.ToolIcon}" StrokeThickness="2"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                             </Border>
                             <ControlTemplate.Triggers>
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.BtnHoverBg}"/>
+                                </Trigger>
+                                <Trigger Property="Tag" Value="{x:Null}">
+                                    <Setter TargetName="ChipIcon" Property="Visibility" Value="Collapsed"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -171,9 +170,18 @@
                                         <ToggleButton x:Name="ExpandChip" Style="{StaticResource FoldedChip}"
                                                       Content="{TemplateBinding Header}" Visibility="Collapsed"
                                                       ToolTip="展开本组"
-                                                      IsChecked="{Binding IsCollapsed, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"/>
+                                                      IsChecked="{Binding IsCollapsed, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                                            <ToggleButton.Tag>
+                                                <Binding Path="Icon" RelativeSource="{RelativeSource TemplatedParent}"/>
+                                            </ToggleButton.Tag>
+                                        </ToggleButton>
                                     </Grid>
                                     <StackPanel Grid.Row="1" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,1,0,1">
+                                        <Path x:Name="CapIcon" Width="12" Height="12" Margin="0,0,4,0" VerticalAlignment="Center"
+                                              Stretch="Uniform"
+                                              Data="{Binding Icon, RelativeSource={RelativeSource TemplatedParent}}"
+                                              Stroke="{DynamicResource Theme.ToolIcon}" StrokeThickness="1.2"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
                                         <TextBlock Text="{TemplateBinding Header}" Style="{StaticResource RibbonGroupCap}"
                                                    VerticalAlignment="Center" Margin="0,0,3,0"/>
                                         <ToggleButton x:Name="FoldBtn" Style="{StaticResource FoldToggle}"
@@ -186,6 +194,9 @@
                                 <Trigger Property="IsCollapsed" Value="True">
                                     <Setter TargetName="Body" Property="Visibility" Value="Collapsed"/>
                                     <Setter TargetName="ExpandChip" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                                <Trigger Property="Icon" Value="{x:Null}">
+                                    <Setter TargetName="CapIcon" Property="Visibility" Value="Collapsed"/>
                                 </Trigger>
                             </ControlTemplate.Triggers>
                         </ControlTemplate>
@@ -218,7 +229,7 @@
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
 
                     <!-- 工程 -->
-                    <controls:RibbonGroup Header="工程" Style="{StaticResource RibbonGroupStyle}">
+                    <controls:RibbonGroup Header="工程" Icon="{StaticResource Ico.GrpProject}" Style="{StaticResource RibbonGroupStyle}">
                         <StackPanel Orientation="Horizontal">
                             <Button Content="新建" Style="{StaticResource RibbonButton}" Tag="{StaticResource Ico.New}" Click="NewProject_Click" ToolTip="新建工程"/>
                             <Button Content="打开" Style="{StaticResource RibbonButton}" Tag="{StaticResource Ico.Open}" Click="OpenProject_Click" ToolTip="打开已有工程（.db）"/>
@@ -228,7 +239,7 @@
                     </controls:RibbonGroup>
 
                     <!-- 节点 -->
-                    <controls:RibbonGroup Header="节点" Style="{StaticResource RibbonGroupStyle}">
+                    <controls:RibbonGroup Header="节点" Icon="{StaticResource Ico.GrpNode}" Style="{StaticResource RibbonGroupStyle}">
                         <StackPanel Orientation="Horizontal">
                             <Button Content="Web" Style="{StaticResource RibbonButton}" Tag="{StaticResource Ico.Web}" Click="AddWebNode_Click" ToolTip="新建 Web 节点"/>
                             <Button Content="文本" Style="{StaticResource RibbonButton}" Tag="{StaticResource Ico.Text}" Click="AddTextNode_Click" ToolTip="新建文本节点"/>
@@ -237,7 +248,7 @@
                     </controls:RibbonGroup>
 
                     <!-- 视图 -->
-                    <controls:RibbonGroup Header="视图" Style="{StaticResource RibbonGroupStyle}">
+                    <controls:RibbonGroup Header="视图" Icon="{StaticResource Ico.GrpView}" Style="{StaticResource RibbonGroupStyle}">
                         <StackPanel Orientation="Horizontal">
                             <Button Content="适应视图" Style="{StaticResource RibbonButton}" Tag="{StaticResource Ico.Fit}" Click="FitView_Click" ToolTip="按所有节点重新框满视口"/>
                             <StackPanel VerticalAlignment="Center" Margin="4,0,4,0">
@@ -250,7 +261,7 @@
                     </controls:RibbonGroup>
 
                     <!-- 外观 -->
-                    <controls:RibbonGroup Header="外观" Style="{StaticResource RibbonGroupStyle}">
+                    <controls:RibbonGroup Header="外观" Icon="{StaticResource Ico.GrpSkin}" Style="{StaticResource RibbonGroupStyle}">
                         <StackPanel Orientation="Horizontal">
                             <StackPanel VerticalAlignment="Center" Margin="4,0,6,0">
                                 <TextBlock Text="皮肤" Style="{StaticResource RibbonMiniLabel}"/>
@@ -268,7 +279,7 @@
                     </controls:RibbonGroup>
 
                     <!-- 帮助 -->
-                    <controls:RibbonGroup Header="帮助" Style="{StaticResource RibbonGroupStyle}" BorderThickness="0">
+                    <controls:RibbonGroup Header="帮助" Icon="{StaticResource Ico.Help}" Style="{StaticResource RibbonGroupStyle}" BorderThickness="0">
                         <StackPanel Orientation="Horizontal">
                             <Button Content="关于" Style="{StaticResource RibbonButton}" Tag="{StaticResource Ico.Help}" Click="About_Click"
                                     ToolTip="版本号与版权信息"/>
