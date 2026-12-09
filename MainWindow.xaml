@@ -15,7 +15,7 @@
                 <Setter Property="FontSize" Value="12"/>
                 <Setter Property="Foreground" Value="{DynamicResource Theme.BtnFg}"/>
                 <Setter Property="Cursor" Value="Hand"/>
-                <Setter Property="Padding" Value="9,3"/>
+                <Setter Property="Padding" Value="8,3"/>
                 <Setter Property="Margin" Value="0,2,6,2"/>
                 <Setter Property="Background" Value="{DynamicResource Theme.BtnBg}"/>
                 <Setter Property="BorderBrush" Value="{DynamicResource Theme.BtnBorder}"/>
@@ -28,13 +28,18 @@
                                     BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="5">
                                 <StackPanel Orientation="Horizontal" Margin="{TemplateBinding Padding}"
                                             HorizontalAlignment="Center" VerticalAlignment="Center">
-                                    <!-- 图标形状来自 Tag，颜色来自皮肤（Theme.ToolIcon），随皮肤自动变色 -->
-                                    <Path x:Name="Ico" Width="14" Height="14" Margin="0,0,5,0"
-                                          VerticalAlignment="Center" Stretch="Uniform"
-                                          Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
-                                          Stroke="{DynamicResource Theme.ToolIcon}" StrokeThickness="1.4"
-                                          StrokeStartLineCap="Round" StrokeEndLineCap="Round"
-                                          StrokeLineJoin="Round"/>
+                                    <!-- 图标 = 玻璃亚克力底板 + 渐变描边线稿；形状来自 Tag，颜色全部来自皮肤 -->
+                                    <Grid x:Name="Ico" Width="21" Height="21" Margin="0,0,6,0" VerticalAlignment="Center">
+                                        <Border CornerRadius="5"
+                                                Background="{DynamicResource Theme.ToolIconPlate}"
+                                                BorderBrush="{DynamicResource Theme.ToolIconPlateEdge}"
+                                                BorderThickness="1"/>
+                                        <Path Margin="3" Stretch="Uniform"
+                                              Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
+                                              Stroke="{DynamicResource Theme.ToolIcon}" StrokeThickness="1.4"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"
+                                              StrokeLineJoin="Round"/>
+                                    </Grid>
                                     <ContentPresenter VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Border>

@@ -609,10 +609,53 @@ public static class ThemeManager
         r["Theme.Accent"] = skin.Accent;
         r["Theme.Link"] = skin.Link;
         r["Theme.LinkSelected"] = skin.LinkSelected;
-        r["Theme.ToolIcon"] = ResolveToolIcon(skin);
+        ApplyToolIcons(r, skin);
     }
 
     private static readonly Brush FallbackToolIcon = new SolidColorBrush(Color.FromRgb(0xE0, 0xE0, 0xE0));
+
+    /// <summary>
+    /// 工具栏图标：玻璃亚克力底板 + 渐变描边的字形。
+    /// 三个资源都由皮肤推导出来，配置里没有 toolIcon 就跟随按钮文字色，换皮肤整排图标自动变色。
+    /// </summary>
+    private static void ApplyToolIcons(ResourceDictionary r, Skin skin)
+    {
+        var fg = ResolveToolIcon(skin);
+        var baseColor = (fg as SolidColorBrush)?.Color ?? Color.FromRgb(0xE0, 0xE0, 0xE0);
+        var accentColor = (skin.Accent as SolidColorBrush)?.Color ?? baseColor;
+
+        // 字形描边：文字色 → 掺了强调色的文字色，斜向渐变，做出亚克力图标里那根蓝青渐变的感觉
+        var stroke = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(1, 1) };
+        stroke.GradientStops.Add(new GradientStop(baseColor, 0));
+        stroke.GradientStops.Add(new GradientStop(Mix(baseColor, accentColor, 0.55), 1));
+        stroke.Freeze();
+        r["Theme.ToolIcon"] = stroke;
+
+        // 玻璃底板：很淡的一层，上缘略亮并混一点强调色（深色皮肤上是淡青玻璃，浅色皮肤上是灰玻璃）
+        var plate = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0.25, 1) };
+        plate.GradientStops.Add(new GradientStop(WithAlpha(baseColor, 0x26), 0));
+        plate.GradientStops.Add(new GradientStop(WithAlpha(accentColor, 0x12), 1));
+        plate.Freeze();
+        r["Theme.ToolIconPlate"] = plate;
+
+        // 底板高光边
+        var edge = new LinearGradientBrush { StartPoint = new Point(0, 0), EndPoint = new Point(0, 1) };
+        edge.GradientStops.Add(new GradientStop(WithAlpha(baseColor, 0x48), 0));
+        edge.GradientStops.Add(new GradientStop(WithAlpha(baseColor, 0x10), 1));
+        edge.Freeze();
+        r["Theme.ToolIconPlateEdge"] = edge;
+    }
+
+    private static Color WithAlpha(Color c, byte a) => Color.FromArgb(a, c.R, c.G, c.B);
+
+    private static Color Mix(Color a, Color b, double t)
+    {
+        t = Math.Clamp(t, 0, 1);
+        return Color.FromArgb(0xFF,
+            (byte)Math.Round(a.R + (b.R - a.R) * t),
+            (byte)Math.Round(a.G + (b.G - a.G) * t),
+            (byte)Math.Round(a.B + (b.B - a.B) * t));
+    }
 
     /// <summary>
     /// 依次取 toolIcon → btnFg → toolbarFg：配置里没写图标色、或写的颜色完全透明（等于看不见）时，
