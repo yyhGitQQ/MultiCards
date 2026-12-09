@@ -11,30 +11,32 @@
                 <ResourceDictionary Source="Resources/ToolIcons.xaml"/>
             </ResourceDictionary.MergedDictionaries>
 
-            <!-- Ribbon 大按钮：上大图标（亚克力底板 + 渐变描边）下文字，图标 48px -->
+            <!-- Ribbon 大按钮：上大图标（亚克力底板 + 渐变描边）下文字，图标 44px -->
             <Style x:Key="RibbonButton" TargetType="Button">
                 <Setter Property="FontSize" Value="11"/>
                 <Setter Property="Foreground" Value="{DynamicResource Theme.BtnFg}"/>
                 <Setter Property="Cursor" Value="Hand"/>
                 <Setter Property="Padding" Value="6,4,6,3"/>
                 <Setter Property="Margin" Value="1,0"/>
-                <Setter Property="MinWidth" Value="68"/>
+                <Setter Property="MinWidth" Value="66"/>
                 <Setter Property="VerticalAlignment" Value="Stretch"/>
                 <Setter Property="Background" Value="Transparent"/>
                 <Setter Property="Template">
                     <Setter.Value>
                         <ControlTemplate TargetType="Button">
+                            <!-- 边框常态就是 1px（透明色），悬停只换颜色不换厚度，否则内容会因边距变化而抖动 -->
                             <Border x:Name="Bd" Background="{TemplateBinding Background}" CornerRadius="6"
+                                    BorderThickness="1" BorderBrush="Transparent"
                                     Padding="{TemplateBinding Padding}">
                                 <StackPanel VerticalAlignment="Center">
-                                    <Grid x:Name="Ico" Width="48" Height="48" HorizontalAlignment="Center" Margin="0,0,0,4">
-                                        <Border CornerRadius="10"
+                                    <Grid x:Name="Ico" Width="44" Height="44" HorizontalAlignment="Center" Margin="0,0,0,4">
+                                        <Border CornerRadius="9"
                                                 Background="{DynamicResource Theme.ToolIconPlate}"
                                                 BorderBrush="{DynamicResource Theme.ToolIconPlateEdge}"
                                                 BorderThickness="1"/>
-                                        <Path Margin="6" Stretch="Uniform"
+                                        <Path Margin="5.5" Stretch="Uniform"
                                               Data="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}}"
-                                              Stroke="{DynamicResource Theme.ToolIcon}" StrokeThickness="2.2"
+                                              Stroke="{DynamicResource Theme.ToolIcon}" StrokeThickness="2"
                                               StrokeStartLineCap="Round" StrokeEndLineCap="Round"
                                               StrokeLineJoin="Round"/>
                                     </Grid>
@@ -48,7 +50,6 @@
                                 <Trigger Property="IsMouseOver" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.BtnHoverBg}"/>
                                     <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Theme.BtnHoverBorder}"/>
-                                    <Setter TargetName="Bd" Property="BorderThickness" Value="1"/>
                                 </Trigger>
                                 <Trigger Property="IsPressed" Value="True">
                                     <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.BtnPressBg}"/>
