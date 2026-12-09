@@ -58,10 +58,12 @@
                        Foreground="{DynamicResource Theme.StatusFg}"/>
             <TextBlock x:Name="RuntimeText" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"
                        Foreground="{DynamicResource Theme.StatusFg}"/>
+            <TextBlock x:Name="DataText" FontSize="11.5" Margin="0,6,0,0" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Theme.StatusFg}"/>
 
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
                 <Button Content="打开数据目录" Style="{StaticResource DlgButton}" Margin="0,0,8,0"
-                        Click="OpenDataFolder_Click" ToolTip="data 目录（skins.xml、日志、工程文件都在这里）"/>
+                        Click="OpenDataFolder_Click" ToolTip="数据目录（skins.xml、日志、工程文件都在这里）"/>
                 <Button Content="确定" Style="{StaticResource DlgButton}" Click="Close_Click" IsDefault="True"/>
             </StackPanel>
         </StackPanel>

@@ -34,6 +34,9 @@ public partial class AboutWindow : Window
         var product = asm.GetCustomAttribute<AssemblyProductAttribute>()?.Product ?? "MultiCards";
         RuntimeText.Text = $"{product} 运行于 .NET {Environment.Version} / WPF，" +
                            $"{(Environment.Is64BitProcess ? "64" : "32")} 位进程";
+
+        // 数据目录形态：便携版在 exe\data，商店版（MSIX）必须放用户目录（安装目录只读）
+        DataText.Text = $"数据目录（{AppPaths.Mode}）：{AppPaths.Data}";
     }
 
     private void OpenDataFolder_Click(object sender, RoutedEventArgs e)
