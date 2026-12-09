@@ -162,7 +162,8 @@
                                     Padding="{TemplateBinding Padding}">
                                 <Grid>
                                     <Grid.RowDefinitions>
-                                        <RowDefinition Height="*"/>
+                                        <!-- 内容行高度固定：折叠前后组高不变，避免整条工具栏变高变矮带动画布跳动 -->
+                                        <RowDefinition Height="72"/>
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <Grid Grid.Row="0">
@@ -217,16 +218,17 @@
     <DockPanel>
         <!-- 工具栏 -->
         <Border DockPanel.Dock="Top" Background="{DynamicResource Theme.ToolbarBg}"
-                BorderBrush="{DynamicResource Theme.ToolbarBorder}" BorderThickness="0,0,0,1" Padding="8,6">
+                BorderBrush="{DynamicResource Theme.ToolbarBorder}" BorderThickness="0,0,0,1" Padding="8,6,8,0">
             <DockPanel>
                 <TextBlock DockPanel.Dock="Right" x:Name="ZoomText" Text="缩放 100%" VerticalAlignment="Center"
                            Foreground="{DynamicResource Theme.StatusFg}" FontSize="12" Margin="10,0,4,0"/>
                 <TextBlock DockPanel.Dock="Right" x:Name="StatusText" VerticalAlignment="Center" Margin="10,0,0,0"
                            MaxWidth="180" TextTrimming="CharacterEllipsis" FontSize="12"
                            Foreground="{DynamicResource Theme.StatusFg}"/>
+                <!-- 固定高度：为横向滚动条永久预留 17px，滚动条出现/消失都不会改变工具栏总高 -->
                 <ScrollViewer HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Disabled"
-                              Focusable="False" Padding="0">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                              Focusable="False" Padding="0" Height="106">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Top">
 
                     <!-- 工程 -->
                     <controls:RibbonGroup Header="工程" Icon="{StaticResource Ico.GrpProject}" Style="{StaticResource RibbonGroupStyle}">
