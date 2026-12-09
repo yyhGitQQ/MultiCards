@@ -77,6 +77,48 @@
             </DockPanel>
         </Border>
 
+        <!-- 已打开的工程列表 -->
+        <Border DockPanel.Dock="Left" Width="214" Background="{DynamicResource Theme.ToolbarBg}"
+                BorderBrush="{DynamicResource Theme.ToolbarBorder}" BorderThickness="0,0,1,0">
+            <DockPanel>
+                <TextBlock DockPanel.Dock="Top" Text="已打开的工程" FontSize="12" FontWeight="SemiBold"
+                           Margin="12,10,10,6" Foreground="{DynamicResource Theme.TitleFg}"/>
+                <ListBox x:Name="ProjectList" BorderThickness="0" Background="Transparent" Padding="4,0,4,6"
+                         HorizontalContentAlignment="Stretch"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         SelectionChanged="ProjectList_SelectionChanged">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Margin" Value="0,0,0,2"/>
+                            <Setter Property="Padding" Value="6,4"/>
+                            <Setter Property="Foreground" Value="{DynamicResource Theme.EditorFg}"/>
+                            <Setter Property="Cursor" Value="Hand"/>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding Name}" FontSize="12" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource Theme.EditorFg}"/>
+                                    <TextBlock Text="{Binding Folder}" FontSize="10" TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource Theme.StatusFg}"/>
+                                </StackPanel>
+                                <Button Grid.Column="1" Content="✕" Tag="{Binding}" Click="ProjectItemClose_Click"
+                                        FontSize="11" Padding="4,0" Margin="4,0,0,0" VerticalAlignment="Center"
+                                        Background="Transparent" BorderThickness="0" Cursor="Hand"
+                                        Foreground="{DynamicResource Theme.StatusFg}" ToolTip="关闭工程"/>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </DockPanel>
+        </Border>
+
         <!-- 画布视口 -->
         <Border x:Name="Viewport" Background="{DynamicResource Theme.Canvas}" ClipToBounds="True" Focusable="True"
                 MouseLeftButtonDown="Viewport_MouseLeftButtonDown"

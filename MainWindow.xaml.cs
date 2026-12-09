@@ -27,6 +27,28 @@ public partial class MainWindow : Window
         public required Polygon Arrow { get; init; }
     }
 
+    /// <summary>一个打开着的工程。切片切换时只换内存里的指针，不重建数据库连接。</summary>
+    private sealed class ProjectSession
+    {
+        public required string Path { get; set; }
+        public required Database Db { get; set; }
+        public bool Loaded { get; set; }
+        /// <summary>切走时把可视树上的 NodeView 暂存在这里，切回来直接挂回去。</summary>
+        public Dictionary<string, NodeView> Views { get; } = new(StringComparer.Ordinal);
+        public List<GraphLink> Links { get; } = new();
+        public double Zoom { get; set; } = 1;
+        public double OffsetX { get; set; } = 60;
+        public double OffsetY { get; set; } = 60;
+    }
+
+    /// <summary>左侧列表的数据项。</summary>
+    public sealed class ProjectListItem
+    {
+        public required string Name { get; init; }
+        public required string Folder { get; init; }
+        public required string FullPath { get; init; }
+    }
+
     private static readonly string[] AnchorSides = { "Left", "Right", "Top", "Bottom" };
 
     private static Brush LinkBrush => ThemeManager.Current.Link;
@@ -41,6 +63,11 @@ public partial class MainWindow : Window
     private readonly Debouncer _viewportDebouncer;
 
     private Database? _db;
+
+    /// <summary>打开着的工程，按路径索引；_activeSession 指向当前显示在画布上的那个。</summary>
+    private readonly Dictionary<string, ProjectSession> _sessions = new(StringComparer.OrdinalIgnoreCase);
+    private ProjectSession? _activeSession;
+    private bool _switchingProject;
 
     private double _zoom = 1;
     // 缩放下拉框的常用档位（百分比）；滚轮到非档位值时把实际比例临时插到列表首位
@@ -103,13 +130,27 @@ public partial class MainWindow : Window
         IOPath.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MultiCards");
 
     private static string LastProjectFile => IOPath.Combine(DataRoot, "last-project.txt");
+    private static string OpenProjectsFile => IOPath.Combine(DataRoot, "open-projects.txt");
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        var last = TryReadLastProject();
-        if (last != null)
+        // 上次开着的工程全部重新打开，最后一个处于激活状态
+        foreach (var path in TryReadOpenProjects())
         {
-            LoadProject(last);
+            if (!File.Exists(path)) continue;
+            OpenProject(path, activate: false);
+        }
+
+        var last = TryReadLastProject();
+        if (last != null && _sessions.TryGetValue(last, out var session))
+        {
+            SwitchTo(session);
+            return;
+        }
+
+        if (_sessions.Count > 0)
+        {
+            SwitchTo(_sessions.Values.First());
             return;
         }
 
@@ -118,7 +159,7 @@ public partial class MainWindow : Window
         {
             var db = Database.Create(defaultPath);
             db.Dispose();
-            LoadProject(defaultPath);
+            OpenProject(defaultPath);
         }
         catch (Exception ex)
         {
@@ -132,11 +173,27 @@ public partial class MainWindow : Window
         {
             if (!File.Exists(LastProjectFile)) return null;
             var path = File.ReadAllText(LastProjectFile).Trim();
-            return !string.IsNullOrEmpty(path) && File.Exists(path) ? path : null;
+            return !string.IsNullOrEmpty(path) ? path : null;
         }
         catch
         {
             return null;
+        }
+    }
+
+    private static IEnumerable<string> TryReadOpenProjects()
+    {
+        try
+        {
+            if (!File.Exists(OpenProjectsFile)) return Array.Empty<string>();
+            return File.ReadAllLines(OpenProjectsFile)
+                .Select(l => l.Trim())
+                .Where(l => l.Length > 0)
+                .ToList();
+        }
+        catch
+        {
+            return Array.Empty<string>();
         }
     }
 
@@ -153,8 +210,29 @@ public partial class MainWindow : Window
         }
     }
 
-    private void LoadProject(string path)
+    private void WriteOpenProjects()
     {
+        try
+        {
+            Directory.CreateDirectory(DataRoot);
+            File.WriteAllLines(OpenProjectsFile, _sessions.Keys);
+        }
+        catch
+        {
+            // 忽略
+        }
+    }
+
+    /// <summary>打开工程：已经在列表里就直接切过去，否则新建一个会话。</summary>
+    private void OpenProject(string path, bool activate = true)
+    {
+        path = IOPath.GetFullPath(path);
+        if (_sessions.TryGetValue(path, out var existing))
+        {
+            if (activate) SwitchTo(existing);
+            return;
+        }
+
         Database db;
         try
         {
@@ -166,40 +244,39 @@ public partial class MainWindow : Window
             return;
         }
 
-        CloseProject();
+        var session = new ProjectSession { Path = path, Db = db };
+        _sessions[path] = session;
+        RefreshProjectList();
 
-        _db = db;
-        Title = $"MultiCards — {IOPath.GetFileName(path)}  ({path})";
-
-        ApplySkin(ThemeManager.Find(_db.LoadSkin()) ?? ThemeManager.Default, persist: false);
-
-        foreach (var node in _db.LoadNodes())
-        {
-            node.ProjectId = _db.ProjectId;
-            AttachNode(node);
-        }
-
-        foreach (var link in _db.LoadLinks()) _links.Add(link);
-
-        RebuildLinks();
-        RefreshChildVisibility();
-        ApplyTransform();
-        WriteLastProject(path);
-        SetStatus($"已打开：{IOPath.GetFileName(path)}  节点 {_nodeViews.Count}  连线 {_links.Count}");
-
-        Dispatcher.BeginInvoke(new Action(UpdateViewportStates), DispatcherPriority.Loaded);
+        if (activate) SwitchTo(session, force: true);
+        WriteOpenProjects();
     }
 
-    private void CloseProject()
+    /// <summary>把当前工程的编辑结果落库，并把 NodeView 从可视树摘下来暂存。</summary>
+    private void StashActiveSession()
     {
-        foreach (var view in _nodeViews.Values.ToList()) view.Deactivate();
+        var session = _activeSession;
+        if (session == null) return;
+
+        SaveActiveProject();
+
+        foreach (var view in _nodeViews.Values) view.Deactivate();
+        foreach (var view in _nodeViews.Values) NodeLayer.Children.Remove(view);
+
+        session.Views.Clear();
+        foreach (var kv in _nodeViews) session.Views[kv.Key] = kv.Value;
+        session.Links.Clear();
+        session.Links.AddRange(_links);
+        session.Zoom = _zoom;
+        session.OffsetX = WorldTranslate.X;
+        session.OffsetY = WorldTranslate.Y;
+        session.Loaded = true;
 
         _nodeViews.Clear();
         _links.Clear();
-        NodeLayer.Children.Clear();
+        _linkVisuals.Clear();
         LinkCanvas.Children.Clear();
         GhostCanvas.Children.Clear();
-        _linkVisuals.Clear();
         _pendingGeometry.Clear();
         _selectedNode = null;
         _selectedLinkId = null;
@@ -208,8 +285,125 @@ public partial class MainWindow : Window
         _isPanning = false;
 
         WebViews.ReleaseAll();
-        _db?.Dispose();
         _db = null;
+        _activeSession = null;
+    }
+
+    private void ActivateSession(ProjectSession session)
+    {
+        _activeSession = session;
+        _db = session.Db;
+        Title = $"MultiCards — {IOPath.GetFileName(session.Path)}  ({session.Path})";
+
+        ApplySkin(ThemeManager.Find(_db.LoadSkin()) ?? ThemeManager.Default, persist: false);
+
+        if (!session.Loaded)
+        {
+            foreach (var node in _db.LoadNodes())
+            {
+                node.ProjectId = _db.ProjectId;
+                AttachNode(node);
+            }
+            _links.AddRange(_db.LoadLinks());
+            session.Loaded = true;
+        }
+        else
+        {
+            foreach (var kv in session.Views)
+            {
+                _nodeViews[kv.Key] = kv.Value;
+                NodeLayer.Children.Add(kv.Value);
+            }
+            _links.AddRange(session.Links);
+        }
+
+        _zoom = session.Zoom;
+        WorldTranslate.X = session.OffsetX;
+        WorldTranslate.Y = session.OffsetY;
+
+        RebuildLinks();
+        RefreshChildVisibility();
+        ApplyTransform();
+        WriteLastProject(session.Path);
+        SetStatus($"已打开：{IOPath.GetFileName(session.Path)}  节点 {_nodeViews.Count}  连线 {_links.Count}");
+
+        Dispatcher.BeginInvoke(new Action(UpdateViewportStates), DispatcherPriority.Loaded);
+    }
+
+    private void SwitchTo(ProjectSession session, bool force = false)
+    {
+        if (_activeSession == session && !force) return;
+
+        StashActiveSession();
+        ActivateSession(session);
+        RefreshProjectList();
+        WriteOpenProjects();
+    }
+
+    /// <summary>关闭一个工程（含当前正在显示的那个）。</summary>
+    private void CloseSession(ProjectSession session)
+    {
+        if (_sessions.Count <= 1 && ReferenceEquals(session, _activeSession))
+        {
+            SetStatus("这是最后一个工程，先打开别的工程再关闭它");
+            return;
+        }
+
+        if (ReferenceEquals(session, _activeSession)) StashActiveSession();
+
+        _sessions.Remove(session.Path);
+        try { session.Db.Dispose(); } catch { /* 忽略 */ }
+        session.Views.Clear();
+
+        RefreshProjectList();
+        WriteOpenProjects();
+
+        if (_activeSession == null && _sessions.Count > 0)
+        {
+            SwitchTo(_sessions.Values.First(), force: true);
+        }
+        else
+        {
+            SetStatus($"已关闭：{IOPath.GetFileName(session.Path)}");
+        }
+    }
+
+    private void ProjectList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_switchingProject) return;
+        if (ProjectList.SelectedItem is not ProjectListItem item) return;
+        if (_sessions.TryGetValue(item.FullPath, out var session)) SwitchTo(session);
+    }
+
+    private void ProjectItemClose_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { Tag: ProjectListItem item }) return;
+        if (_sessions.TryGetValue(item.FullPath, out var session)) CloseSession(session);
+        e.Handled = true;
+    }
+
+    private void RefreshProjectList()
+    {
+        _switchingProject = true;
+        try
+        {
+            var items = _sessions.Values
+                .Select(s => new ProjectListItem
+                {
+                    Name = IOPath.GetFileNameWithoutExtension(s.Path),
+                    Folder = IOPath.GetDirectoryName(s.Path) ?? "",
+                    FullPath = s.Path
+                })
+                .ToList();
+
+            ProjectList.ItemsSource = items;
+            ProjectList.SelectedItem = items.FirstOrDefault(i =>
+                _activeSession != null && string.Equals(i.FullPath, _activeSession.Path, StringComparison.OrdinalIgnoreCase));
+        }
+        finally
+        {
+            _switchingProject = false;
+        }
     }
 
     private void NewProject_Click(object sender, RoutedEventArgs e)
@@ -229,7 +423,7 @@ public partial class MainWindow : Window
         {
             var db = Database.Create(dialog.FileName);
             db.Dispose();
-            LoadProject(dialog.FileName);
+            OpenProject(dialog.FileName);
         }
         catch (Exception ex)
         {
@@ -242,10 +436,13 @@ public partial class MainWindow : Window
         var dialog = new OpenFileDialog
         {
             Title = "打开工程",
-            Filter = "MultiCards 工程 (*.db;*.mcards)|*.db;*.mcards|所有文件 (*.*)|*.*"
+            Filter = "MultiCards 工程 (*.db;*.mcards)|*.db;*.mcards|所有文件 (*.*)|*.*",
+            Multiselect = true
         };
         if (dialog.ShowDialog(this) != true) return;
-        LoadProject(dialog.FileName);
+
+        foreach (var path in dialog.FileNames) OpenProject(path, activate: false);
+        if (_sessions.TryGetValue(IOPath.GetFullPath(dialog.FileNames[0]), out var session)) SwitchTo(session);
     }
 
     private void Save_Click(object sender, RoutedEventArgs e) => SaveAll();
@@ -271,28 +468,41 @@ public partial class MainWindow : Window
 
         try
         {
-            SaveAll();
+            SaveActiveProject();
             _db.BackupTo(target);
-            LoadProject(target);
         }
         catch (Exception ex)
         {
             MessageBox.Show("另存失败：" + ex.Message, "MultiCards", MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
         }
+
+        // 另存出来的是一份新工程：关掉旧会话，把新文件作为独立会话打开
+        var old = _activeSession;
+        if (old != null) CloseSession(old);
+        OpenProject(target);
+    }
+
+    /// <summary>把当前工程写库（节点 + 连线），不动其它会话。</summary>
+    private void SaveActiveProject()
+    {
+        if (_db == null) return;
+
+        foreach (var view in _nodeViews.Values) view.FlushPending();
+        _geometryDebouncer.Cancel();
+        _pendingGeometry.Clear();
+
+        _db.SaveGraph(_nodeViews.Values.Select(v => v.Node).ToList(), _links);
     }
 
     private void SaveAll()
     {
         if (!HasProject) return;
 
-        foreach (var view in _nodeViews.Values) view.FlushPending();
-        _geometryDebouncer.Cancel();
-        _pendingGeometry.Clear();
-
         try
         {
-            _db!.SaveGraph(_nodeViews.Values.Select(v => v.Node).ToList(), _links);
-            SetStatus("已保存：" + IOPath.GetFileName(_db.FilePath));
+            SaveActiveProject();
+            SetStatus("已保存：" + IOPath.GetFileName(_db!.FilePath));
         }
         catch (Exception ex)
         {
@@ -302,17 +512,30 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        try
+        // 每个打开的工程都要落库，不只当前这个
+        foreach (var session in _sessions.Values.ToList())
         {
-            SaveAll();
+            if (ReferenceEquals(session, _activeSession))
+            {
+                try { SaveActiveProject(); } catch { /* 关闭时忽略 */ }
+                continue;
+            }
+
+            // 只写真正加载过（在画布上出现过）的工程；没加载过的 Views 是空的，写下去会把库清空
+            if (!session.Loaded) continue;
+
+            try { session.Db.SaveGraph(session.Views.Values.Select(v => v.Node).ToList(), session.Links); }
+            catch { /* 关闭时忽略 */ }
         }
-        catch
-        {
-            // 关闭时忽略
-        }
+
         WebViews.Dispose();
-        _db?.Dispose();
+        foreach (var session in _sessions.Values)
+        {
+            try { session.Db.Dispose(); } catch { /* 忽略 */ }
+        }
+        _sessions.Clear();
         _db = null;
+        _activeSession = null;
     }
 
     #endregion

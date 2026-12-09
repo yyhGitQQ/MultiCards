@@ -30,7 +30,7 @@ dotnet run
 ```
 MultiCards.csproj
 App.xaml(.cs)                 入口
-MainWindow.xaml(.cs)          工具栏、画布、平移缩放、连线绘制与生命周期调度
+MainWindow.xaml(.cs)          工具栏、左侧工程列表、画布、平移缩放、连线绘制、多工程会话与生命周期调度
 Controls/NodeView.xaml(.cs)   单个节点：标题栏、内容区、锚点、缩放柄、附件面板
 Models/Models.cs              GraphNode / GraphLink / NodeAttachment / GraphNodeRuntime
 Data/Database.cs              SQLite 表结构、仓储、事务保存、附件懒加载
@@ -87,6 +87,21 @@ Web 节点支持 http/https/file:// 本地 html；地址栏跳转、页内点链
 **性能（FR-09）**：视口外自动释放、附件二进制懒加载、防抖 + 批量事务。
 
 未实现：FR-10 导出（需求里标注为可选、低优先级）；撤销/重做（需求标注可选）。
+
+## 多工程
+
+左侧「已打开的工程」列表里放的是当前同时打开的若干个 db：
+
+- 点列表项切换工程，右侧画布换成该工程的节点/连线/皮肤/缩放平移；每个工程有独立的数据库连接（`ProjectSession`）。
+- 切走时不销毁界面：把 `NodeView` 从可视树摘下来暂存到会话里，并 `ReleaseAll` 掉 WebView2；
+  切回来按暂存状态挂回，已创建的节点不重新从库里读，WebView 也只在需要时重建。每个工程的缩放、平移、皮肤各记一份。
+- 列表项右侧的 `✕` 关闭单个工程；只剩一个时不允许关，状态栏提示「这是最后一个工程，先打开别的工程再关闭它」。
+  「另存为」会把当前工程写成新文件，关掉旧会话、以新文件开一个新会话。
+- 「打开工程」对话框支持多选，一次开多个，只有第一个成为当前工程。
+- 启动时读 `%LOCALAPPDATA%\MultiCards\open-projects.txt`（每行一个路径）逐个打开，再用 `last-project.txt` 决定激活哪个；
+  两个文件都没有时回落到 `%LOCALAPPDATA%\MultiCards\Projects\未命名工程.db`。
+- 关窗口时所有打开着的工程都各自落库。只写真正加载过（在画布上出现过）的工程——没加载过的会话 `Views` 是空的，
+  写下去会把库里的节点清空。
 
 ## 皮肤与节点样式
 
