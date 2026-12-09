@@ -10,6 +10,11 @@
     <AssemblyName>MultiCards</AssemblyName>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
     <SatelliteResourceLanguages>zh-Hans;en</SatelliteResourceLanguages>
+    <!-- 版本号与版权：关于窗口直接从这里读（编译进程序集特性），改文案只改这两行 -->
+    <Version>1.1.0</Version>
+    <Product>MultiCards</Product>
+    <Company>MultiCards</Company>
+    <Copyright>© 2026 MultiCards　保留所有权利</Copyright>
   </PropertyGroup>
 
   <ItemGroup>

@@ -864,6 +864,11 @@ public partial class MainWindow : Window
         }
     }
 
+    private void About_Click(object sender, RoutedEventArgs e)
+    {
+        new AboutWindow { Owner = this }.ShowDialog();
+    }
+
     private void ReloadSkins_Click(object sender, RoutedEventArgs e)
     {
         var activeId = _activeSession?.Db.LoadSkin();
