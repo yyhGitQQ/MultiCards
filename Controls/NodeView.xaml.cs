@@ -355,7 +355,7 @@ public partial class NodeView : UserControl
             Tag = attachmentId,
             Stretch = Stretch.Fill,
             MaxHeight = 480,
-            ToolTip = name
+            ToolTip = string.IsNullOrEmpty(name) ? "双击预览" : name + "（双击预览）"
         };
 
         // 圆角：与节点卡片一致（8），尺寸小时按短边收窄，避免圆角吃掉整张图
@@ -398,6 +398,15 @@ public partial class NodeView : UserControl
         host.MouseEnter += (_, _) => handle.Opacity = 0.95;
         host.MouseLeave += (_, _) => { if (!handle.IsDragging) handle.Opacity = 0; };
 
+        // 双击图片：开一个脱离画布的独立预览窗口（SVG/GIF 在这里是活的，且与拖动无关）
+        host.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount != 2) return;
+            if (e.OriginalSource is Thumb) return;   // 右下角缩放手柄不当成双击
+            e.Handled = true;
+            OpenInlineImagePreview(attachmentId, name);
+        };
+
         var ratio = bitmap.PixelHeight / (double)Math.Max(1, bitmap.PixelWidth);
 
         handle.DragStarted += (_, _) =>
@@ -424,6 +433,29 @@ public partial class NodeView : UserControl
         };
 
         return host;
+    }
+
+    /// <summary>双击正文图片：拉到独立窗口预览（动画图和 GIF 在这里能真的播放）。</summary>
+    private void OpenInlineImagePreview(string attachmentId, string? name)
+    {
+        try
+        {
+            if (!_host.HasProject) return;
+
+            var loaded = _host.Db.LoadAttachmentData(attachmentId, Node.Id);
+            if (loaded == null)
+            {
+                _host.SetStatusFor("图片附件不存在，无法预览");
+                return;
+            }
+
+            ImagePreviewWindow.Show(_host, loaded.Value.Data, loaded.Value.Mime, name ?? "图片");
+            _host.SetStatusFor("已打开图片预览窗口");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("打开图片预览失败", ex);
+        }
     }
 
     /// <summary>正文内嵌图片的统一圆角半径。</summary>
