@@ -427,7 +427,7 @@ public partial class NodeView : UserControl
     }
 
     /// <summary>正文内嵌图片的统一圆角半径。</summary>
-    public const double InlineImageCornerRadius = 8;
+    public const double InlineImageCornerRadius = 4;
 
     /// <summary>给图片元素套一个圆角裁剪（Clip 用局部坐标，尺寸变了要重建）。</summary>
     private static void ApplyRoundedClip(FrameworkElement element, Size size)
@@ -2379,7 +2379,7 @@ public sealed class MarkdownStyle
         table{border-collapse:collapse;margin:0.6em 0;}
         th,td{border:1px solid {{Border}};padding:4px 8px;font-size:0.95em;}
         th{background:{{TableHead}};}
-        img{max-width:100%;border-radius:8px;}
+        img{max-width:100%;border-radius:4px;}
         ul,ol{padding-left:1.4em;margin:0.4em 0;}
         hr{border:none;border-top:1px solid {{Border}};margin:1em 0;}
         """;
