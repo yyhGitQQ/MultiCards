@@ -237,6 +237,7 @@
                             <Button Content="打开" Style="{StaticResource RibbonButton}" Tag="{StaticResource Ico.Open}" Click="OpenProject_Click" ToolTip="打开已有工程（.db）"/>
                             <Button Content="保存" Style="{StaticResource RibbonButton}" Tag="{StaticResource Ico.Save}" Click="Save_Click" ToolTip="保存当前工程（Ctrl+S）"/>
                             <Button Content="另存为" Style="{StaticResource RibbonButton}" Tag="{StaticResource Ico.SaveAs}" Click="SaveAs_Click" ToolTip="另存为新的工程文件"/>
+                            <Button Content="导出" Style="{StaticResource RibbonButton}" Tag="{StaticResource Ico.Export}" Click="Export_Click" ToolTip="把当前画布导出成 PNG 图片或 PDF 文档"/>
                         </StackPanel>
                     </controls:RibbonGroup>
 

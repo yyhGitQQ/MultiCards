@@ -32,18 +32,52 @@ data\
 ├─ skins.xml            皮肤配色（首次运行自动生成）
 ├─ logs\app.log         运行日志
 ├─ Projects\            新建工程的默认位置
-├─ open-projects.txt    上次打开的工程列表
-├─ last-project.txt     上次激活的工程
+├─ session.json         会话快照（打开着哪些工程、各自视口、是否正常退出）
+├─ backups\             每日工程快照（<工程名>-yyyyMMdd.db，留 7 天）
+├─ open-projects.txt    上次打开的工程列表（老版本兼容）
+├─ last-project.txt     上次激活的工程（老版本兼容）
 └─ WebView2\            WebView2 缓存（占空间最多的一项）
 ```
 
-- **工程路径按需存相对路径**：工程在 `data` 目录内（比如默认的 `data\Projects\xxx.db`）时，`open-projects.txt` / `last-project.txt` 里记录的是相对 data 的路径（`Projects\xxx.db`），所以把整个程序目录拷到别的机器或盘符，双击就能接着用；`data` 之外的工程仍存绝对路径。
+- **工程路径按需存相对路径**：工程在 `data` 目录内（比如默认的 `data\Projects\xxx.db`）时，配置文件里记录的是相对 data 的路径（`Projects\xxx.db`），所以把整个程序目录拷到别的机器或盘符，双击就能接着用；`data` 之外的工程仍存绝对路径。
 - 老版本的数据在 `%LOCALAPPDATA%\MultiCards`：首次启动新版会把 `skins.xml`、`last-project.txt`、`open-projects.txt` 复制过来（不覆盖已有文件）。老目录里的 `WebView2` 缓存确认新版正常后可以直接删掉腾出 C 盘空间。
 - 想整个程序搬家：把 exe 和 `data` 一起拷走即可，工程 db 自带全部内容（背景图、附件都在库里）。
 - **打 MSIX 时要注意**：打包产物里不要带 `data` 目录（那是运行期生成的），工程文件交给用户在 `%LOCALAPPDATA%\MultiCards\Projects` 里存放；数据路径的差异由 `AppPaths` 一处兜住，界面代码不用改。
-- **工程路径按需存相对路径**：工程在 `data` 目录内（比如默认的 `data\Projects\xxx.db`）时，`open-projects.txt` / `last-project.txt` 里记录的是相对 data 的路径（`Projects\xxx.db`），所以把整个程序目录拷到别的机器或盘符，双击就能接着用；`data` 之外的工程仍存绝对路径。
-- 老版本的数据在 `%LOCALAPPDATA%\MultiCards`：首次启动新版会把 `skins.xml`、`last-project.txt`、`open-projects.txt` 复制过来（不覆盖已有文件）。老目录里的 `WebView2` 缓存确认新版正常后可以直接删掉腾出 C 盘空间。
-- 想整个程序搬家：把 exe 和 `data` 一起拷走即可，工程 db 自带全部内容（背景图、附件都在库里）。
+
+## 自动保存与崩溃恢复
+
+没有撤销/重做（画布这类编辑，撤销栈的收益远不如"永远不丢"），换来的是三层兜底：
+
+1. **20 秒自动保存**：`DispatcherTimer` 定期把当前工程写库，并把"开着哪些工程、各自缩放和平移"写进 `session.json`。静默执行，失败只写日志。
+2. **崩溃恢复**：启动时先写一次 `cleanExit=false` 心跳，正常关窗才置 `true`。下次启动若读到 `false`，弹窗问"要恢复上次这 2 个工程和各自的视口吗"，选否就从默认工程开始，工程文件本身不动。全局异常捕获里也会先调 `EmergencySave()` 抢救一遍再弹错误框。
+3. **每日工程快照**：工程第一次打开时在 `data\backups` 留一份 `<工程名>-yyyyMMdd.db`（用 SQLite 的 `BackupTo`，不冒 WAL 拷贝的风险），保留 7 天。
+
+`session.json` 是纯文本，误删也只是回到"重新打开工程"的状态：
+
+```json
+{
+  "Projects": [ { "Path": "E:\\temp\\日记1.db", "Zoom": 0.85, "OffsetX": 120, "OffsetY": 80 } ],
+  "Active": "E:\\temp\\日记1.db",
+  "CleanExit": true,
+  "SavedAt": "2026-12-10 08:15:12"
+}
+```
+
+## 导出图片 / PDF
+
+工具栏「工程 → 导出」：只导当前画布上**可见**的节点（收起的下游卡片不参与），连线两端都在导出集合里才画。两种格式：
+
+| 格式 | 实现 | 说明 |
+| --- | --- | --- |
+| PNG | Skia 位图，默认 2 倍分辨率 | 超过 8000 万像素自动降倍率，防止爆内存 |
+| PDF | `SKDocument.CreatePdf`，页尺寸 = 内容包围盒 | 文字仍是文字，可搜索、可打印 |
+
+绘制顺序与界面一致：画布底色（渐变也照搬）→ 网格 → 工程背景图（cover，90% 不透明）→ 连线（同一套贝塞尔控制点算法）→ 节点（圆角 8、标题栏 30、边框 1、内边距 9）。深底自动转浅字也复刻了 `NodeView.AutoTextColor`。
+
+两个已知取舍：
+
+- 网页节点的网页内容导不出来（WebView2 的画面不在 WPF 可渲染树里），只画地址 + 一句说明；节点内的图片附件不参与导出；Markdown 导出为去标记的纯文本。
+- PDF 会内嵌中文字体（Skia 不做子集化），文件通常 10 MB 上下；只在群里传图用 PNG 更合适。
 
 ## 技术栈
 
@@ -68,6 +102,9 @@ Models/Models.cs              GraphNode / GraphLink / NodeAttachment / GraphNode
 Data/Database.cs              SQLite 表结构、仓储、事务保存、附件懒加载
 Services/WebViewManager.cs    WebView2 懒加载 + LRU 回收 + attachment:// 拦截
 Services/AppPaths.cs          数据目录解析（MSIX 走 %LOCALAPPDATA%，便携版走 exe 旁 data）与老配置搬运
+Services/SessionState.cs      会话快照 data\session.json + 每日工程快照 data\backups
+Services/CanvasExporter.cs    导出 PNG / PDF（Skia 绘制，与界面同一套布局算法）
+ExportWindow.xaml(.cs)        导出选项小窗（格式 / 是否含网格）
 Services/Debouncer.cs         防抖保存
 Services/MimeTypes.cs         MIME 推断与大小格式化
 Services/Themes.cs            皮肤目录（11 套配色 + 画布底纹）与资源注入

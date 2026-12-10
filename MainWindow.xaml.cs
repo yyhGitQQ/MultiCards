@@ -62,6 +62,10 @@ public partial class MainWindow : Window
     private readonly Debouncer _geometryDebouncer;
     private readonly Debouncer _viewportDebouncer;
 
+    /// <summary>自动保存节拍：定期把当前工程落库，并把会话/视口写进 session.json。</summary>
+    private DispatcherTimer? _autosaveTimer;
+    private static readonly TimeSpan AutosaveInterval = TimeSpan.FromSeconds(20);
+
     private Database? _db;
 
     /// <summary>打开着的工程，按路径索引；_activeSession 指向当前显示在画布上的那个。</summary>
@@ -116,6 +120,9 @@ public partial class MainWindow : Window
         _geometryDebouncer = new Debouncer(TimeSpan.FromMilliseconds(400), FlushGeometry);
         _viewportDebouncer = new Debouncer(TimeSpan.FromMilliseconds(120), UpdateViewportStates);
 
+        _autosaveTimer = new DispatcherTimer { Interval = AutosaveInterval };
+        _autosaveTimer.Tick += Autosave_Tick;
+
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
 
@@ -145,23 +152,47 @@ public partial class MainWindow : Window
 
     private void MainWindow_Loaded(object sender, RoutedEventArgs e)
     {
-        // 上次开着的工程全部重新打开，最后一个处于激活状态
-        foreach (var path in TryReadOpenProjects())
+        // 会话快照优先：里面有打开过的工程、各自的视口，以及「上次是不是正常退出」
+        var state = SessionState.Load();
+        var restore = new List<SessionProjectState>();
+        string? activePath = null;
+
+        if (state != null)
         {
-            if (!File.Exists(path)) continue;
-            OpenProject(path, activate: false);
+            var alive = state.Projects
+                .Where(p => !string.IsNullOrWhiteSpace(p.Path) && File.Exists(p.Path))
+                .ToList();
+
+            if (alive.Count > 0 && ConfirmRestore(state, alive))
+            {
+                restore = alive;
+                activePath = state.Active;
+            }
+        }
+        else
+        {
+            // 没有 session.json（老版本升上来）时退回两个 txt 列表
+            restore.AddRange(TryReadOpenProjects()
+                .Where(File.Exists)
+                .Select(p => new SessionProjectState { Path = p }));
+            activePath = TryReadLastProject();
         }
 
-        var last = TryReadLastProject();
-        if (last != null && _sessions.TryGetValue(last, out var session))
+        foreach (var item in restore) OpenProject(item.Path, activate: false, viewport: item);
+
+        if (activePath != null && _sessions.TryGetValue(activePath, out var session))
         {
             SwitchTo(session);
+            _autosaveTimer?.Start();
+            PersistSession(cleanExit: false);
             return;
         }
 
         if (_sessions.Count > 0)
         {
             SwitchTo(_sessions.Values.First());
+            _autosaveTimer?.Start();
+            PersistSession(cleanExit: false);
             return;
         }
 
@@ -176,6 +207,28 @@ public partial class MainWindow : Window
         {
             MessageBox.Show("创建默认工程失败：" + ex.Message, "MultiCards", MessageBoxButton.OK, MessageBoxImage.Error);
         }
+
+        _autosaveTimer?.Start();
+        PersistSession(cleanExit: false);
+    }
+
+    /// <summary>
+    /// 上次是崩掉 / 被强杀（session.json 里 cleanExit=false）时问一句要不要恢复；
+    /// 正常退出则静默恢复上次开着的工程和视口。
+    /// </summary>
+    private bool ConfirmRestore(SessionState state, List<SessionProjectState> alive)
+    {
+        if (!state.WasUncleanExit) return true;
+
+        var lastName = IOPath.GetFileName(state.Active ?? alive[^1].Path);
+        var message = "上次 MultiCards 没有正常关闭（可能是崩溃，或者进程被强制结束）。\n\n" +
+                      $"上次打开着 {alive.Count} 个工程，最后停在「{lastName}」。\n" +
+                      $"记录的会话时间：{state.SavedAt}\n\n" +
+                      "要恢复这些工程和各自的视口吗？\n（选「否」则从空白/默认工程开始，工程文件本身没有被改动）";
+
+        var answer = MessageBox.Show(this, message, "崩溃恢复",
+            MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.Yes);
+        return answer == MessageBoxResult.Yes;
     }
 
     private static string? TryReadLastProject()
@@ -267,10 +320,81 @@ public partial class MainWindow : Window
         {
             // 忽略
         }
+
+        // txt 只是给老版本和手工排查看的，真正的会话状态在 session.json
+        PersistSession(cleanExit: false);
+    }
+
+    /// <summary>
+    /// 把「打开了哪些工程、各自停在哪、谁在前台、是否正常退出」写进 session.json。
+    /// 前台的视口取内存里的实时值，后台工程取切换时暂存的值。
+    /// </summary>
+    private void PersistSession(bool cleanExit)
+    {
+        var state = new SessionState { CleanExit = cleanExit, Active = _activeSession?.Path };
+
+        foreach (var session in _sessions.Values)
+        {
+            var isActive = ReferenceEquals(session, _activeSession);
+            state.Projects.Add(new SessionProjectState
+            {
+                Path = session.Path,
+                Zoom = isActive ? _zoom : session.Zoom,
+                OffsetX = isActive ? WorldTranslate.X : session.OffsetX,
+                OffsetY = isActive ? WorldTranslate.Y : session.OffsetY
+            });
+        }
+
+        SessionState.Save(state);
+    }
+
+    /// <summary>自动保存节拍：落库 + 记录视口，全程静默，失败只写日志。</summary>
+    private void Autosave_Tick(object? sender, EventArgs e)
+    {
+        if (!HasProject) return;
+
+        try
+        {
+            SaveActiveProject();
+            PersistSession(cleanExit: false);
+        }
+        catch (Exception ex)
+        {
+            Log.Warn("自动保存失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 崩溃前的应急保存：能救多少救多少。写完 session.json 时 cleanExit 仍是 false，
+    /// 所以下次启动会给出「恢复上次会话」的提示。
+    /// </summary>
+    public void EmergencySave()
+    {
+        try
+        {
+            if (_activeSession != null)
+            {
+                try { SaveActiveProject(); } catch { /* 应急路径忽略单个工程失败 */ }
+            }
+
+            foreach (var session in _sessions.Values)
+            {
+                if (ReferenceEquals(session, _activeSession) || !session.Loaded) continue;
+                try { session.Db.SaveGraph(session.Views.Values.Select(v => v.Node).ToList(), session.Links); }
+                catch { /* 同上 */ }
+            }
+
+            PersistSession(cleanExit: false);
+            Log.Write("崩溃前应急保存完成");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("崩溃前应急保存失败", ex);
+        }
     }
 
     /// <summary>打开工程：已经在列表里就直接切过去，否则新建一个会话。</summary>
-    private void OpenProject(string path, bool activate = true)
+    private void OpenProject(string path, bool activate = true, SessionProjectState? viewport = null)
     {
         path = IOPath.GetFullPath(path);
         if (_sessions.TryGetValue(path, out var existing))
@@ -291,8 +415,20 @@ public partial class MainWindow : Window
         }
 
         var session = new ProjectSession { Path = path, Db = db };
+
+        // 恢复上次看到的位置（缩放下拉框允许到 250%，这里同样放宽到 2.5）
+        if (viewport != null)
+        {
+            session.Zoom = Math.Clamp(viewport.Zoom, 0.2, 2.5);
+            session.OffsetX = viewport.OffsetX;
+            session.OffsetY = viewport.OffsetY;
+        }
+
         _sessions[path] = session;
         RefreshProjectList();
+
+        // 每天第一份库快照：真被写坏了还有前几天的版本可退
+        ProjectBackup.TryDailySnapshot(db);
 
         if (activate) SwitchTo(session, force: true);
         WriteOpenProjects();
@@ -528,6 +664,71 @@ public partial class MainWindow : Window
         OpenProject(target);
     }
 
+    /// <summary>把当前画布导出成 PNG 或 PDF：只导出可见节点，以及两端都可见的连线。</summary>
+    private void Export_Click(object sender, RoutedEventArgs e)
+    {
+        if (!HasProject) return;
+
+        var visible = _nodeViews.Values
+            .Where(v => v.Visibility == Visibility.Visible)
+            .Select(v => v.Node)
+            .ToList();
+
+        if (visible.Count == 0)
+        {
+            SetStatus("画布上没有可见节点（卡片都被收起了），展开后再导出");
+            return;
+        }
+
+        var options = new ExportWindow { Owner = this };
+        if (options.ShowDialog() != true) return;
+
+        var ids = new HashSet<string>(visible.Select(n => n.Id), StringComparer.Ordinal);
+        var links = _links
+            .Where(l => ids.Contains(l.SourceNodeId) && ids.Contains(l.TargetNodeId))
+            .ToList();
+
+        var baseName = IOPath.GetFileNameWithoutExtension(_db!.FilePath);
+        if (string.IsNullOrWhiteSpace(baseName)) baseName = "画布";
+
+        var dialog = new SaveFileDialog
+        {
+            Title = "导出画布",
+            FileName = baseName + (options.AsPdf ? ".pdf" : ".png"),
+            DefaultExt = options.AsPdf ? ".pdf" : ".png",
+            Filter = options.AsPdf
+                ? "PDF 文档 (*.pdf)|*.pdf|所有文件 (*.*)|*.*"
+                : "PNG 图片 (*.png)|*.png|所有文件 (*.*)|*.*"
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            var canvasBackground = _db.LoadProjectAsset(CanvasBgKind) is { } asset ? asset.Data : null;
+
+            var scene = new ExportScene
+            {
+                Nodes = visible,
+                Links = links,
+                Skin = ThemeManager.Current,
+                CanvasBackground = canvasBackground,
+                LoadAttachment = (nodeId, attachmentId) => _db?.LoadAttachmentData(attachmentId, nodeId)?.Data,
+                IncludeGrid = options.IncludeGrid
+            };
+
+            if (options.AsPdf) CanvasExporter.ExportPdf(dialog.FileName, scene);
+            else CanvasExporter.ExportPng(dialog.FileName, scene);
+
+            SetStatus($"已导出：{IOPath.GetFileName(dialog.FileName)}");
+            Log.Write($"画布已导出：{dialog.FileName}（节点 {visible.Count}，连线 {links.Count}）");
+        }
+        catch (Exception ex)
+        {
+            Log.Error("导出画布失败", ex);
+            MessageBox.Show(this, "导出失败：" + ex.Message, "导出", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
     /// <summary>把当前工程写库（节点 + 连线），不动其它会话。</summary>
     private void SaveActiveProject()
     {
@@ -557,6 +758,8 @@ public partial class MainWindow : Window
 
     private void MainWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
+        _autosaveTimer?.Stop();
+
         // 每个打开的工程都要落库，不只当前这个
         foreach (var session in _sessions.Values.ToList())
         {
@@ -572,6 +775,8 @@ public partial class MainWindow : Window
             try { session.Db.SaveGraph(session.Views.Values.Select(v => v.Node).ToList(), session.Links); }
             catch { /* 关闭时忽略 */ }
         }
+
+        try { PersistSession(cleanExit: true); } catch { /* 关闭时忽略 */ }
 
         WebViews.Dispose();
         foreach (var session in _sessions.Values)
