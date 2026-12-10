@@ -256,9 +256,35 @@
                             <Button Content="适应视图" Style="{StaticResource RibbonButton}" Tag="{StaticResource Ico.Fit}" Click="FitView_Click" ToolTip="按所有节点重新框满视口"/>
                             <StackPanel VerticalAlignment="Center" Margin="4,0,4,0">
                                 <TextBlock Text="缩放（↑↓ 键）" Style="{StaticResource RibbonMiniLabel}"/>
-                                <ComboBox x:Name="ZoomCombo" Width="104" Height="24" FontSize="12"
-                                          VerticalContentAlignment="Center" SelectionChanged="ZoomCombo_SelectionChanged"
-                                          ToolTip="画布缩放比例：选常用值，滚轮缩放后会显示当前实际比例。键盘 ↑↓ 缩放、←→ 左右平移（按住 Ctrl 步进更大）"/>
+                                <Grid Width="104" Height="24">
+                                    <Border x:Name="ZoomBoxBorder" CornerRadius="3"
+                                            Background="{DynamicResource Theme.EditorBg}"
+                                            BorderBrush="{DynamicResource Theme.PanelBorder}" BorderThickness="1">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*"/>
+                                                <ColumnDefinition Width="Auto"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBox x:Name="ZoomInput" Grid.Column="0" FontSize="12" BorderThickness="0"
+                                                     Background="Transparent" Foreground="{DynamicResource Theme.EditorFg}"
+                                                     CaretBrush="{DynamicResource Theme.EditorFg}" Padding="5,0,0,0"
+                                                     VerticalContentAlignment="Center"
+                                                     KeyDown="ZoomInput_KeyDown" LostKeyboardFocus="ZoomInput_LostKeyboardFocus"
+                                                     ToolTip="直接输入任意缩放百分比（回车生效，Esc 放弃）；也可点右侧 ▾ 选常用值"/>
+                                            <Button x:Name="ZoomPresetButton" Grid.Column="1" Content="▾" Width="18" Height="22"
+                                                    Margin="0,0,1,0" Padding="0" FontSize="10" BorderThickness="0"
+                                                    Background="Transparent" Foreground="{DynamicResource Theme.EditorFg}"
+                                                    Cursor="Hand" Click="ZoomPresetButton_Click" ToolTip="常用缩放比例"/>
+                                        </Grid>
+                                    </Border>
+                                    <Popup x:Name="ZoomPresetPopup" PlacementTarget="{Binding ElementName=ZoomBoxBorder}"
+                                           Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+                                        <Border Background="{DynamicResource Theme.PanelBg}" CornerRadius="4" Padding="2"
+                                                BorderBrush="{DynamicResource Theme.PanelBorder}" BorderThickness="1">
+                                            <StackPanel x:Name="ZoomPresetList"/>
+                                        </Border>
+                                    </Popup>
+                                </Grid>
                             </StackPanel>
                         </StackPanel>
                     </controls:RibbonGroup>

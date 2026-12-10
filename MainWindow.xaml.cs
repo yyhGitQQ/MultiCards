@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Windows;
@@ -76,8 +77,9 @@ public partial class MainWindow : Window
     private double _zoom = 1;
     // 缩放下拉框的常用档位（百分比）；滚轮到非档位值时把实际比例临时插到列表首位
     private static readonly int[] ZoomPresets = { 25, 50, 75, 100, 125, 150, 200, 250 };
-    private bool _syncZoomCombo;
-    private int _zoomComboPercent = -1;
+    // 缩放硬边界（百分比），滚轮、方向键、手输统一走这两个值
+    private const double MinZoomPercent = 20;
+    private const double MaxZoomPercent = 250;
     private NodeView? _selectedNode;
     private string? _selectedLinkId;
 
@@ -1609,7 +1611,7 @@ public partial class MainWindow : Window
     private void ZoomAt(Point viewportPoint, double factor)
     {
         var oldZoom = _zoom;
-        var newZoom = Math.Clamp(oldZoom * factor, 0.2, 2.5);
+        var newZoom = Math.Clamp(oldZoom * factor, MinZoomPercent / 100.0, MaxZoomPercent / 100.0);
         if (Math.Abs(newZoom - oldZoom) < 0.0001) return;
 
         _zoom = newZoom;
@@ -1626,7 +1628,7 @@ public partial class MainWindow : Window
 
         WorldScale.ScaleX = _zoom;
         WorldScale.ScaleY = _zoom;
-        ZoomText.Text = $"缩放 {_zoom * 100:0}%";
+        ZoomText.Text = $"缩放 {_zoom * 100:0.#}%";
         SyncZoomCombo();
         _viewportDebouncer.Trigger();
     }
@@ -1668,7 +1670,7 @@ public partial class MainWindow : Window
     /// <summary>以视口中心为锚点设置缩放，并同步下拉框显示。</summary>
     private void SetZoomAtCenter(double zoom)
     {
-        zoom = Math.Clamp(zoom, 0.2, 2.5);
+        zoom = Math.Clamp(zoom, MinZoomPercent / 100.0, MaxZoomPercent / 100.0);
         if (Math.Abs(zoom - _zoom) < 0.0001)
         {
             SyncZoomCombo();
@@ -1683,36 +1685,109 @@ public partial class MainWindow : Window
         ApplyTransform();
     }
 
-    private void ZoomCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    /// <summary>缩放入口：文本框回车生效，Esc 放弃输入，右侧 ▾ 弹常用档位。</summary>
+    private void ZoomInput_KeyDown(object sender, KeyEventArgs e)
     {
-        if (_syncZoomCombo || ZoomCombo.SelectedItem is not string text) return;
-        if (!int.TryParse(text.Trim().TrimEnd('%'), out var percent) || percent <= 0) return;
-        SetZoomAtCenter(percent / 100.0);
+        if (e.Key == Key.Enter)
+        {
+            ApplyZoomInputText();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Escape)
+        {
+            WriteZoomText(_zoom);
+            Keyboard.ClearFocus();
+            e.Handled = true;
+        }
     }
 
-    /// <summary>把当前缩放比例回填到下拉框；不在常用档位时临时加一项显示实际值。</summary>
+    private void ZoomInput_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e) => ApplyZoomInputText();
+
+    private void ZoomPresetButton_Click(object sender, RoutedEventArgs e)
+    {
+        BuildZoomPresetList();
+        ZoomPresetPopup.IsOpen = !ZoomPresetPopup.IsOpen;
+    }
+
+    /// <summary>常用档位按钮，每次打开时按当前值高亮。</summary>
+    private void BuildZoomPresetList()
+    {
+        ZoomPresetList.Children.Clear();
+        var current = Math.Round(_zoom * 100, 1);
+
+        foreach (var preset in ZoomPresets)
+        {
+            var active = Math.Abs(preset - current) < 0.05;
+            var button = new Button
+            {
+                Content = $"{preset}%",
+                Width = 92,
+                Height = 22,
+                Margin = new Thickness(0, 1, 0, 1),
+                Padding = new Thickness(6, 0, 0, 0),
+                FontSize = 12,
+                HorizontalContentAlignment = HorizontalAlignment.Left,
+                Cursor = Cursors.Hand,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = active ? (Brush)FindResource("Theme.Accent") : (Brush)FindResource("Theme.EditorFg"),
+                FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal
+            };
+            button.Click += (_, _) =>
+            {
+                ZoomPresetPopup.IsOpen = false;
+                SetZoomAtCenter(preset / 100.0);
+            };
+            ZoomPresetList.Children.Add(button);
+        }
+    }
+
+    /// <summary>把输入框里的文字转成缩放比例；认不出就回填当前实际值。</summary>
+    private void ApplyZoomInputText()
+    {
+        var raw = (ZoomInput.Text ?? "").Trim();
+        if (raw.Length == 0) { WriteZoomText(_zoom); return; }
+
+        if (!TryParsePercent(raw, out var percent))
+        {
+            WriteZoomText(_zoom);
+            SetStatus("缩放比例要填数字，例如 135 或 135%");
+            return;
+        }
+
+        // 与滚轮/方向键同一套上下限（20%–250%），超出就夹到边界
+        var clamped = Math.Clamp(percent, MinZoomPercent, MaxZoomPercent);
+        if (Math.Abs(clamped - percent) > 0.001)
+            SetStatus($"缩放范围 {MinZoomPercent}%–{MaxZoomPercent}%，已按 {clamped:0.#}% 处理");
+
+        SetZoomAtCenter(clamped / 100.0);
+        WriteZoomText(_zoom);
+    }
+
+    private static bool TryParsePercent(string? text, out double percent)
+    {
+        percent = 0;
+        if (string.IsNullOrWhiteSpace(text)) return false;
+        var raw = text.Trim().TrimEnd('%').Trim();
+        if (!double.TryParse(raw, NumberStyles.Float, CultureInfo.CurrentCulture, out percent) &&
+            !double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out percent))
+            return false;
+        return percent > 0 && !double.IsNaN(percent) && !double.IsInfinity(percent);
+    }
+
+    /// <summary>把当前缩放比例写进输入框（保留一位小数，133.5% 不会显示成 134%）。</summary>
+    private void WriteZoomText(double zoom)
+    {
+        var percent = Math.Round(zoom * 100, 1);
+        ZoomInput.Text = $"{percent:0.#}%";
+    }
+
+    /// <summary>缩放变化后同步输入框显示。</summary>
     private void SyncZoomCombo()
     {
-        var percent = (int)Math.Round(_zoom * 100);
-        if (percent == _zoomComboPercent) return;
-        _zoomComboPercent = percent;
-
-        var items = new List<string>();
-        if (Array.IndexOf(ZoomPresets, percent) < 0) items.Add($"{percent}%");
-        items.AddRange(ZoomPresets.Select(p => $"{p}%"));
-
-        _syncZoomCombo = true;
-        try
-        {
-            ZoomCombo.ItemsSource = items;
-            ZoomCombo.SelectedItem = $"{percent}%";
-        }
-        finally
-        {
-            _syncZoomCombo = false;
-        }
+        if (ZoomInput.IsKeyboardFocusWithin) return;   // 正在输入时别抢字
+        WriteZoomText(_zoom);
     }
-
     private void Viewport_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
     {
         if (e.OriginalSource is DependencyObject source && FindAncestor<NodeView>(source) != null) return;
