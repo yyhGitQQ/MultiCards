@@ -358,6 +358,9 @@ public partial class NodeView : UserControl
             ToolTip = name
         };
 
+        // 圆角：与节点卡片一致（8），尺寸小时按短边收窄，避免圆角吃掉整张图
+        image.SizeChanged += (_, e) => ApplyRoundedClip(image, e.NewSize);
+
         if (width is > 0)
         {
             image.Width = width.Value;
@@ -421,6 +424,17 @@ public partial class NodeView : UserControl
         };
 
         return host;
+    }
+
+    /// <summary>正文内嵌图片的统一圆角半径。</summary>
+    public const double InlineImageCornerRadius = 8;
+
+    /// <summary>给图片元素套一个圆角裁剪（Clip 用局部坐标，尺寸变了要重建）。</summary>
+    private static void ApplyRoundedClip(FrameworkElement element, Size size)
+    {
+        if (size.Width <= 0 || size.Height <= 0) return;
+        var radius = Math.Min(InlineImageCornerRadius, Math.Min(size.Width, size.Height) / 2);
+        element.Clip = new RectangleGeometry(new Rect(0, 0, size.Width, size.Height), radius, radius);
     }
 
     /// <summary>把当前富文本内容序列化并立即入库（缩放、拖放图片后调用）。</summary>
@@ -2365,7 +2379,7 @@ public sealed class MarkdownStyle
         table{border-collapse:collapse;margin:0.6em 0;}
         th,td{border:1px solid {{Border}};padding:4px 8px;font-size:0.95em;}
         th{background:{{TableHead}};}
-        img{max-width:100%;}
+        img{max-width:100%;border-radius:8px;}
         ul,ol{padding-left:1.4em;margin:0.4em 0;}
         hr{border:none;border-top:1px solid {{Border}};margin:1em 0;}
         """;
