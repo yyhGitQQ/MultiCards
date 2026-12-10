@@ -1594,6 +1594,18 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>
+    /// 横向平移画布：正数让内容向右走（往左看），负数是反方向。
+    /// 和鼠标拖动画布走同一条路径（改 WorldTranslate + ApplyTransform），
+    /// 所以 WebView2 的收起/回挂逻辑、视口持久化都照旧生效。
+    /// </summary>
+    private void PanByHorizontally(double deltaX)
+    {
+        if (Math.Abs(deltaX) < 0.01) return;
+        WorldTranslate.X += deltaX;
+        ApplyTransform();
+    }
+
     private void ZoomAt(Point viewportPoint, double factor)
     {
         var oldZoom = _zoom;
@@ -1980,6 +1992,16 @@ public partial class MainWindow : Window
             var step = (Keyboard.Modifiers & ModifierKeys.Control) != 0 ? 1.25 : 1.1;
             SetZoomAtCenter(e.Key == Key.Up ? _zoom * step : _zoom / step);
             SetStatus(e.Key == Key.Up ? $"放大到 {_zoom * 100:0}%" : $"缩小到 {_zoom * 100:0}%");
+            e.Handled = true;
+            return;
+        }
+
+        // 方向键左右 = 画布横向平移；按住 Ctrl 走得远一些
+        if (!editingText && (e.Key == Key.Left || e.Key == Key.Right))
+        {
+            var step = (Keyboard.Modifiers & ModifierKeys.Control) != 0 ? 240 : 80;
+            PanByHorizontally(e.Key == Key.Right ? step : -step);
+            SetStatus(e.Key == Key.Right ? "画布右移" : "画布左移");
             e.Handled = true;
             return;
         }

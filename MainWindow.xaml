@@ -258,7 +258,7 @@
                                 <TextBlock Text="缩放（↑↓ 键）" Style="{StaticResource RibbonMiniLabel}"/>
                                 <ComboBox x:Name="ZoomCombo" Width="104" Height="24" FontSize="12"
                                           VerticalContentAlignment="Center" SelectionChanged="ZoomCombo_SelectionChanged"
-                                          ToolTip="画布缩放比例：选常用值，滚轮缩放后会显示当前实际比例"/>
+                                          ToolTip="画布缩放比例：选常用值，滚轮缩放后会显示当前实际比例。键盘 ↑↓ 缩放、←→ 左右平移（按住 Ctrl 步进更大）"/>
                             </StackPanel>
                         </StackPanel>
                     </controls:RibbonGroup>
