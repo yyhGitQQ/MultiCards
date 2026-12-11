@@ -35,6 +35,10 @@ public partial class NodeView : UserControl
     /// <summary>隐藏预览时代替显示的那句话。</summary>
     private string? _hiddenHint;
 
+    /// <summary>调整尺寸的起点（世界坐标）与起始尺寸。</summary>
+    private Point _resizeStartWorld;
+    private Size _resizeStartSize;
+
     private readonly MainWindow _host;
     private readonly Debouncer _contentSaver;
     private readonly Debouncer _previewDebouncer;
@@ -2312,15 +2316,23 @@ public partial class NodeView : UserControl
     private void ResizeThumb_DragStarted(object sender, DragStartedEventArgs e)
     {
         SetWebContentVisible(false);
+        // 记下起手位置（世界坐标，不受缩放影响）与起始尺寸，
+        // 后面每次拖动都按"指针绝对位移"算尺寸，而不是累加增量。
+        _resizeStartWorld = Mouse.GetPosition(_host.WorldCanvas);
+        _resizeStartSize = new Size(Node.Width, Node.Height);
     }
 
     private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
     {
         if (Node.IsCollapsed) return;
-        var zoom = _host.Zoom;
-        if (zoom <= 0) zoom = 1;
-        var width = Math.Max(NodeMinWidth, Node.Width + e.HorizontalChange / zoom);
-        var height = Math.Max(NodeMinHeight, Node.Height + e.VerticalChange / zoom);
+
+        // 这里刻意不用 DragDeltaEventArgs 的增量：它是以 Thumb 自身坐标系计的，
+        // 已经吃掉了祖先的 RenderTransform，再除一次 zoom 等于 1/zoom² 放大 ——
+        // 缩到 30% 时鼠标动 60px 卡片就宽了 600，直接飞掉。
+        // 直接用指针在世界坐标里的绝对位移，缩放多少都 1:1 跟手。
+        var p = Mouse.GetPosition(_host.WorldCanvas);
+        var width = Math.Max(NodeMinWidth, _resizeStartSize.Width + (p.X - _resizeStartWorld.X));
+        var height = Math.Max(NodeMinHeight, _resizeStartSize.Height + (p.Y - _resizeStartWorld.Y));
         _host.ResizeNode(this, width, height);
     }
 
