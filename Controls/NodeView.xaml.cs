@@ -1759,8 +1759,8 @@ public partial class NodeView : UserControl
 
     private const int WmInitDialog = 0x0110;
     private const uint SwpNoSize = 0x0001;
-    private const uint SwpNoZOrder = 0x0004;
     private const uint SwpNoActivate = 0x0010;
+    private static readonly IntPtr HwndTopmost = new(-1);
 
     [StructLayout(LayoutKind.Sequential)]
     private struct WinRect
@@ -1788,7 +1788,7 @@ public partial class NodeView : UserControl
     /// <summary>本次取色的居中基准窗口（主窗口句柄）。</summary>
     private static IntPtr CenteringOwner;
 
-    /// <summary>系统调色板自己不会居中（尤其从 Popup 里弹出来时），在 WM_INITDIALOG 里手动摆正。</summary>
+    /// <summary>系统调色板自己不会居中（尤其从 Popup 里弹出来时），在 WM_INITDIALOG 里手动摆正并提到最上层。</summary>
     private static IntPtr OnDialogMessage(IntPtr hdlg, int msg, IntPtr wParam, IntPtr lParam)
     {
         if (msg == WmInitDialog) CenterOverOwner(hdlg, CenteringOwner);
@@ -1804,7 +1804,9 @@ public partial class NodeView : UserControl
         int x = o.Left + (o.Right - o.Left - w) / 2;
         int y = o.Top + (o.Bottom - o.Top - h) / 2;
 
-        SetWindowPos(dlg, IntPtr.Zero, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+        // WPF 的 Popup 是 WS_EX_TOPMOST 窗口，普通对话框会被它压在下面（样式面板正好盖住调色盘），
+        // 所以把对话框也提升到 topmost 层：它比后出现的 Popup 更晚激活，自然浮在最上面。
+        SetWindowPos(dlg, HwndTopmost, x, y, 0, 0, SwpNoSize | SwpNoActivate);
     }
 
     /// <summary>自定义颜色槽，跨调用保留（和系统对话框的行为一致）。</summary>
