@@ -38,6 +38,7 @@ public partial class NodeView : UserControl
     /// <summary>调整尺寸的起点（世界坐标）与起始尺寸。</summary>
     private Point _resizeStartWorld;
     private Size _resizeStartSize;
+    private Point _resizeStartPos;
 
     private readonly MainWindow _host;
     private readonly Debouncer _contentSaver;
@@ -2226,6 +2227,8 @@ public partial class NodeView : UserControl
             ContentHost.Visibility = Visibility.Collapsed;
             AttachmentPanel.Visibility = Visibility.Collapsed;
             ResizeThumb.Visibility = Visibility.Collapsed;
+            // 折叠状态下改尺寸没意义，四边的拖拽条一起收掉，免得抢走"拖动卡片"的点击
+            EdgeLayer.Visibility = Visibility.Collapsed;
             CollapseButton.Content = "▸";
         }
         else
@@ -2233,6 +2236,7 @@ public partial class NodeView : UserControl
             Height = Math.Max(NodeMinHeight, Node.Height);
             ContentHost.Visibility = Visibility.Visible;
             ResizeThumb.Visibility = Visibility.Visible;
+            EdgeLayer.Visibility = Visibility.Visible;
             AttachmentPanel.Visibility = _attachmentsOpen ? Visibility.Visible : Visibility.Collapsed;
             CollapseButton.Content = "▾";
         }
@@ -2326,30 +2330,58 @@ public partial class NodeView : UserControl
         }
     }
 
-    private void ResizeThumb_DragStarted(object sender, DragStartedEventArgs e)
+    /// <summary>
+    /// 四个边和右下角共用同一套拖拽逻辑，方向由 Thumb 的 Tag 决定：
+    /// 拖左边/上边是"反向"改尺寸，右键和底边是正向，角落两个方向一起。
+    /// </summary>
+    private void EdgeThumb_DragStarted(object sender, DragStartedEventArgs e)
     {
         SetWebContentVisible(false);
-        // 记下起手位置（世界坐标，不受缩放影响）与起始尺寸，
-        // 后面每次拖动都按"指针绝对位移"算尺寸，而不是累加增量。
+        // 记下起手位置（世界坐标，不受缩放影响）、起始尺寸和起始坐标，
+        // 后面每次拖动都按"指针绝对位移"算，不做累加，缩放多少都 1:1 跟手。
         _resizeStartWorld = Mouse.GetPosition(_host.WorldCanvas);
         _resizeStartSize = new Size(Node.Width, Node.Height);
+        _resizeStartPos = new Point(Node.X, Node.Y);
     }
 
-    private void ResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
+    private void EdgeThumb_DragDelta(object sender, DragDeltaEventArgs e)
     {
         if (Node.IsCollapsed) return;
 
-        // 这里刻意不用 DragDeltaEventArgs 的增量：它是以 Thumb 自身坐标系计的，
-        // 已经吃掉了祖先的 RenderTransform，再除一次 zoom 等于 1/zoom² 放大 ——
-        // 缩到 30% 时鼠标动 60px 卡片就宽了 600，直接飞掉。
-        // 直接用指针在世界坐标里的绝对位移，缩放多少都 1:1 跟手。
+        var side = (sender as FrameworkElement)?.Tag as string ?? "";
         var p = Mouse.GetPosition(_host.WorldCanvas);
-        var width = Math.Max(NodeMinWidth, _resizeStartSize.Width + (p.X - _resizeStartWorld.X));
-        var height = Math.Max(NodeMinHeight, _resizeStartSize.Height + (p.Y - _resizeStartWorld.Y));
-        _host.ResizeNode(this, width, height);
+        var dx = p.X - _resizeStartWorld.X;
+        var dy = p.Y - _resizeStartWorld.Y;
+
+        var x = _resizeStartPos.X;
+        var y = _resizeStartPos.Y;
+        var width = _resizeStartSize.Width;
+        var height = _resizeStartSize.Height;
+
+        if (side == "Left")
+        {
+            // 左边被拖到最小宽度后，坐标不再跟着走，否则卡片会被"压着推"
+            width = Math.Max(NodeMinWidth, _resizeStartSize.Width - dx);
+            x = _resizeStartPos.X + (_resizeStartSize.Width - width);
+        }
+        else if (side is "Right" or "BottomRight")
+        {
+            width = Math.Max(NodeMinWidth, _resizeStartSize.Width + dx);
+        }
+
+        if (side is "Top")
+        {
+            height = Math.Max(NodeMinHeight, _resizeStartSize.Height - dy);
+            y = _resizeStartPos.Y + (_resizeStartSize.Height - height);
+        }
+
+        if (side is "Bottom" or "BottomRight")
+            height = Math.Max(NodeMinHeight, _resizeStartSize.Height + dy);
+
+        _host.ResizeNode(this, x, y, width, height);
     }
 
-    private void ResizeThumb_DragCompleted(object sender, DragCompletedEventArgs e)
+    private void EdgeThumb_DragCompleted(object sender, DragCompletedEventArgs e)
     {
         SetWebContentVisible(true);
         _host.SaveNodeGeometryNow(this);

@@ -254,6 +254,39 @@
             </Grid>
         </Border>
 
+        <!-- 四边缩放柄：贴在边框内侧 5px，图层低于锚点层，
+             所以边的正中间仍然是拖连线，其余位置可以拖边改尺寸 -->
+        <Grid x:Name="EdgeLayer">
+            <Thumb x:Name="EdgeLeft" Width="5" HorizontalAlignment="Left" VerticalAlignment="Stretch"
+                   Cursor="SizeWE" Tag="Left" ToolTip="拖动调整宽度"
+                   DragStarted="EdgeThumb_DragStarted" DragDelta="EdgeThumb_DragDelta" DragCompleted="EdgeThumb_DragCompleted">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb"><Border Background="Transparent"/></ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+            <Thumb x:Name="EdgeRight" Width="5" HorizontalAlignment="Right" VerticalAlignment="Stretch"
+                   Cursor="SizeWE" Tag="Right" ToolTip="拖动调整宽度"
+                   DragStarted="EdgeThumb_DragStarted" DragDelta="EdgeThumb_DragDelta" DragCompleted="EdgeThumb_DragCompleted">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb"><Border Background="Transparent"/></ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+            <Thumb x:Name="EdgeTop" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Top"
+                   Cursor="SizeNS" Tag="Top" ToolTip="拖动调整高度"
+                   DragStarted="EdgeThumb_DragStarted" DragDelta="EdgeThumb_DragDelta" DragCompleted="EdgeThumb_DragCompleted">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb"><Border Background="Transparent"/></ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+            <Thumb x:Name="EdgeBottom" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Bottom"
+                   Cursor="SizeNS" Tag="Bottom" ToolTip="拖动调整高度"
+                   DragStarted="EdgeThumb_DragStarted" DragDelta="EdgeThumb_DragDelta" DragCompleted="EdgeThumb_DragCompleted">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb"><Border Background="Transparent"/></ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+        </Grid>
+
         <!-- 四个锚点 -->
         <Grid x:Name="AnchorLayer" ClipToBounds="False">
             <Ellipse x:Name="AnchorTop" Width="11" Height="11" Fill="{DynamicResource Theme.Accent}"
@@ -276,8 +309,9 @@
 
         <!-- 右下角缩放柄 -->
         <Thumb x:Name="ResizeThumb" Width="14" Height="14" HorizontalAlignment="Right" VerticalAlignment="Bottom"
-               Cursor="SizeNWSE" DragStarted="ResizeThumb_DragStarted" DragDelta="ResizeThumb_DragDelta"
-               DragCompleted="ResizeThumb_DragCompleted" ToolTip="拖动调整节点大小">
+               Cursor="SizeNWSE" Tag="BottomRight" ToolTip="拖动调整节点大小"
+               DragStarted="EdgeThumb_DragStarted" DragDelta="EdgeThumb_DragDelta"
+               DragCompleted="EdgeThumb_DragCompleted">
             <Thumb.Template>
                 <ControlTemplate TargetType="Thumb">
                     <Grid Background="Transparent">

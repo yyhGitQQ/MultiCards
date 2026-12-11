@@ -1407,6 +1407,16 @@ public partial class MainWindow : Window
         SaveNodeGeometry(view);
     }
 
+    /// <summary>带位移的缩放：拖左边/上边时，位置也要跟着动，否则看起来像在"推"卡片。</summary>
+    public void ResizeNode(NodeView view, double x, double y, double width, double height)
+    {
+        view.Node.X = x;
+        view.Node.Y = y;
+        Canvas.SetLeft(view, x);
+        Canvas.SetTop(view, y);
+        ResizeNode(view, width, height);
+    }
+
     public void OnNodeLayoutChanged(NodeView view)
     {
         if (!view.Node.IsCollapsed) view.Width = Math.Max(200, view.Node.Width);
