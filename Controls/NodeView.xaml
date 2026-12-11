@@ -311,11 +311,15 @@
                                   LostKeyboardFocus="TitleSizeCombo_LostKeyboardFocus"/>
                     </StackPanel>
                     <WrapPanel x:Name="TitleColorSwatches" Orientation="Horizontal" Margin="0,6,0,0"/>
-                    <TextBox x:Name="TitleHexBox" Margin="0,2,0,0" Style="{StaticResource PopupField}"
-                             Padding="4,2" VerticalContentAlignment="Center"
-                             LostKeyboardFocus="TitleHexBox_LostKeyboardFocus"
-                             KeyDown="TitleHexBox_KeyDown"
-                             ToolTip="标题颜色，格式 #RRGGBB"/>
+                    <StackPanel Orientation="Horizontal" Margin="0,2,0,0">
+                        <TextBox x:Name="TitleHexBox" Width="148" Style="{StaticResource PopupField}"
+                                 Padding="4,2" VerticalContentAlignment="Center"
+                                 LostKeyboardFocus="TitleHexBox_LostKeyboardFocus"
+                                 KeyDown="TitleHexBox_KeyDown"
+                                 ToolTip="标题颜色，格式 #RRGGBB"/>
+                        <Button Content="取色…" Style="{StaticResource ChipButton}" Margin="6,0,0,0"
+                                Click="PickTitleColor_Click" ToolTip="打开系统调色板取任意颜色"/>
+                    </StackPanel>
 
                     <Separator Margin="0,10,0,2" Background="{DynamicResource Theme.Divider}"/>
 
@@ -338,6 +342,8 @@
                                  Padding="4,2" VerticalContentAlignment="Center"/>
                         <Button Content="应用色值" Style="{StaticResource ChipButton}" Margin="6,0,0,0"
                                 Click="ApplyHex_Click"/>
+                        <Button Content="取色…" Style="{StaticResource ChipButton}"
+                                Click="PickFontColor_Click" ToolTip="打开系统调色板取任意颜色"/>
                     </StackPanel>
 
                     <Separator Margin="0,10,0,2" Background="{DynamicResource Theme.Divider}"/>
@@ -349,6 +355,8 @@
                                  ToolTip="背景色，格式 #RRGGBB"/>
                         <Button Content="应用" Style="{StaticResource ChipButton}" Margin="6,0,0,0"
                                 Click="ApplyBgColor_Click"/>
+                        <Button Content="取色…" Style="{StaticResource ChipButton}"
+                                Click="PickBgColor_Click" ToolTip="打开系统调色板取任意颜色"/>
                         <Button Content="跟随皮肤" Style="{StaticResource ChipButton}"
                                 Click="ClearBgColor_Click"/>
                     </StackPanel>

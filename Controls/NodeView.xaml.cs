@@ -1721,6 +1721,78 @@ public partial class NodeView : UserControl
         ApplyFontColor(color.Value);
     }
 
+    #region 系统调色板（WinForms ColorDialog）
+
+    /// <summary>把 WinForms 对话框挂到 WPF 窗口上，避免跑到主窗口后面去。</summary>
+    private sealed class InteropOwner : System.Windows.Forms.IWin32Window
+    {
+        public InteropOwner(IntPtr handle) => Handle = handle;
+        public IntPtr Handle { get; }
+    }
+
+    /// <summary>打开系统调色板，返回所选颜色；取消时返回 null。初始色由调用方给出。</summary>
+    private Color? PickColor(Color initial)
+    {
+        using var dialog = new System.Windows.Forms.ColorDialog
+        {
+            FullOpen = true,                                             // 直接展开自定义色区
+            AnyColor = true,
+            Color = System.Drawing.Color.FromArgb(initial.R, initial.G, initial.B)
+        };
+
+        // 样式面板是 StaysOpen=False 的 Popup，模态对话框一抢焦点就会被关掉；
+        // 取色期间临时置为 true，回来后再恢复，这样能连续取几个颜色。
+        bool wasStaysOpen = StylePopup.StaysOpen;
+        StylePopup.StaysOpen = true;
+        try
+        {
+            var owner = Window.GetWindow(this);
+            var ownerHandle = owner == null
+                ? IntPtr.Zero
+                : new System.Windows.Interop.WindowInteropHelper(owner).Handle;
+
+            var result = ownerHandle == IntPtr.Zero
+                ? dialog.ShowDialog()
+                : dialog.ShowDialog(new InteropOwner(ownerHandle));
+
+            if (result != System.Windows.Forms.DialogResult.OK) return null;
+            var picked = dialog.Color;
+            return Color.FromRgb(picked.R, picked.G, picked.B);
+        }
+        finally
+        {
+            // 恢复延后一帧：此刻对话框还没彻底释放，立刻关 Popup 会打断鼠标状态
+            Dispatcher.BeginInvoke(new Action(() => StylePopup.StaysOpen = wasStaysOpen),
+                                   System.Windows.Threading.DispatcherPriority.Background);
+        }
+    }
+
+    private void PickFontColor_Click(object sender, RoutedEventArgs e)
+    {
+        var current = ParseColor(Node.FontColor)
+                      ?? ParseColor(HexBox.Text)
+                      ?? Colors.Black;
+        if (PickColor(current) is { } picked) ApplyFontColor(picked);
+    }
+
+    private void PickTitleColor_Click(object sender, RoutedEventArgs e)
+    {
+        var current = ParseColor(Node.TitleColor)
+                      ?? ParseColor(TitleHexBox.Text)
+                      ?? Colors.White;
+        if (PickColor(current) is { } picked) ApplyTitleColor(picked);
+    }
+
+    private void PickBgColor_Click(object sender, RoutedEventArgs e)
+    {
+        var current = ParseColor(Node.BackgroundColor)
+                      ?? ParseColor(BgColorHexBox.Text)
+                      ?? Colors.Black;
+        if (PickColor(current) is { } picked) ApplyBackgroundColor(picked);
+    }
+
+    #endregion
+
     private void ApplyFontColor(Color color)
     {
         Node.FontColor = ColorToHex(color);
