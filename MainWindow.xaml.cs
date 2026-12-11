@@ -129,6 +129,12 @@ public partial class MainWindow : Window
 
         Loaded += MainWindow_Loaded;
         Closing += MainWindow_Closing;
+        // 切到别的程序时把浮层收掉，免得它作为独立窗口浮在别人上面（Popup 是置顶窗口）
+        Deactivated += (_, _) =>
+        {
+            if (SearchPopup.IsOpen) SearchPopup.IsOpen = false;
+            if (NewNodePopup.IsOpen) NewNodePopup.IsOpen = false;
+        };
 
         SetStatus("启动中…");
     }
@@ -2077,6 +2083,13 @@ public partial class MainWindow : Window
             return;
         }
 
+        if (e.Key == Key.N && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            OpenNewNodeChooser();
+            e.Handled = true;
+            return;
+        }
+
         var focused = Keyboard.FocusedElement as DependencyObject;
         var editingText = focused is TextBox or RichTextBox
                           || FindAncestor<TextBox>(focused) != null
@@ -2162,6 +2175,82 @@ public partial class MainWindow : Window
 
     private void Search_Click(object sender, RoutedEventArgs e) => OpenSearch();
 
+    #region 新建卡片选择器（Ctrl+N）
+
+    /// <summary>Ctrl+N：先问一句"要哪种"，回车就是文本，不用记三个快捷键。</summary>
+    private void OpenNewNodeChooser()
+    {
+        if (!HasProject)
+        {
+            SetStatus("先打开或新建一个工程");
+            return;
+        }
+
+        NewNodePopup.HorizontalOffset = Math.Max(12, (Viewport.ActualWidth - 432) / 2);
+        NewNodePopup.VerticalOffset = Math.Max(12, (Viewport.ActualHeight - 210) / 2);
+        NewNodePopup.IsOpen = true;
+        NewTextTile.Focus();
+    }
+
+    private void NewNodePopup_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.D1:
+            case Key.NumPad1:
+                CreateNodeFromChooser(NodeKind.Text);
+                e.Handled = true;
+                break;
+            case Key.D2:
+            case Key.NumPad2:
+                CreateNodeFromChooser(NodeKind.Markdown);
+                e.Handled = true;
+                break;
+            case Key.D3:
+            case Key.NumPad3:
+                CreateNodeFromChooser(NodeKind.Web);
+                e.Handled = true;
+                break;
+            case Key.Escape:
+                NewNodePopup.IsOpen = false;
+                Viewport.Focus();
+                e.Handled = true;
+                break;
+            case Key.Left:
+                MoveChooserFocus(-1);
+                e.Handled = true;
+                break;
+            case Key.Right:
+                MoveChooserFocus(1);
+                e.Handled = true;
+                break;
+        }
+    }
+
+    /// <summary>←→ 在三块之间轮转，焦点边框本身就是"当前选中"的提示。</summary>
+    private void MoveChooserFocus(int delta)
+    {
+        var tiles = new[] { NewTextTile, NewMarkdownTile, NewWebTile };
+        var current = Array.FindIndex(tiles, t => t.IsKeyboardFocused);
+        if (current < 0) current = 0;
+        var next = (current + delta + tiles.Length) % tiles.Length;
+        tiles[next].Focus();
+    }
+
+    private void NewTextNode_Click(object sender, RoutedEventArgs e) => CreateNodeFromChooser(NodeKind.Text);
+    private void NewMarkdownNode_Click(object sender, RoutedEventArgs e) => CreateNodeFromChooser(NodeKind.Markdown);
+    private void NewWebNode_Click(object sender, RoutedEventArgs e) => CreateNodeFromChooser(NodeKind.Web);
+
+    /// <summary>建完直接进正文编辑态，别让用户再点一下才想起能打字。</summary>
+    private void CreateNodeFromChooser(NodeKind kind)
+    {
+        NewNodePopup.IsOpen = false;
+        CreateNode(kind);
+        _selectedNode?.FocusContent();
+    }
+
+    #endregion
+
     private void OpenSearch()
     {
         if (!HasProject)
@@ -2170,8 +2259,9 @@ public partial class MainWindow : Window
             return;
         }
 
-        SearchPanel.Visibility = Visibility.Visible;
-        Panel.SetZIndex(SearchPanel, 999);
+        SearchPopup.HorizontalOffset = Math.Max(12, (Viewport.ActualWidth - 462) / 2);
+        SearchPopup.VerticalOffset = 18;
+        SearchPopup.IsOpen = true;
         RunSearch();
         SearchInput.SelectAll();
         SearchInput.Focus();
@@ -2179,7 +2269,7 @@ public partial class MainWindow : Window
 
     private void CloseSearch()
     {
-        SearchPanel.Visibility = Visibility.Collapsed;
+        SearchPopup.IsOpen = false;
         SearchList.Items.Clear();
         Viewport.Focus();
     }
@@ -2341,7 +2431,7 @@ public partial class MainWindow : Window
 
         // SelectNode 会把焦点给节点，这里再抢回来，否则 ↑↓ 就用不了了；
         // 但如果用户是用鼠标点进结果列表的，就别把焦点偷回输入框，不然列表里连按上下键会断。
-        if (SearchPanel.Visibility == Visibility.Visible && !SearchList.IsKeyboardFocusWithin)
+        if (SearchPopup.IsOpen && !SearchList.IsKeyboardFocusWithin)
             SearchInput.Focus();
     }
 

@@ -2279,6 +2279,19 @@ public partial class NodeView : UserControl
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => _host.DeleteNodeRequest(this);
 
+    /// <summary>新建后直接进编辑态：文本进富文本框，Markdown 进左侧源码框。</summary>
+    public void FocusContent()
+    {
+        if (Node.NodeKind == NodeKind.Markdown && _editor != null)
+        {
+            _editor.Focus();
+            _editor.CaretIndex = _editor.Text.Length;
+            return;
+        }
+
+        _richEditor?.Focus();
+    }
+
     public void SetSelected(bool selected)
     {
         _isSelected = selected;

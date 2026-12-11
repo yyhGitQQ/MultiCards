@@ -212,6 +212,33 @@
             <Setter Property="Background" Value="{DynamicResource Theme.Divider}"/>
             <Setter Property="Margin" Value="2,2,8,2"/>
         </Style>
+
+        <!-- 新建卡片选择器里的大图标块：整块可点，悬停/键盘焦点用强调色描边 -->
+        <Style x:Key="ChoiceTile" TargetType="Button">
+            <Setter Property="Width" Value="126"/>
+            <Setter Property="Height" Value="94"/>
+            <Setter Property="Margin" Value="0,0,8,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="5" Background="{DynamicResource Theme.EditorBg}"
+                                BorderBrush="{DynamicResource Theme.PanelBorder}" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Theme.Accent}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Theme.Accent}"/>
+                                <Setter TargetName="Bd" Property="BorderThickness" Value="2"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         </ResourceDictionary>
     </Window.Resources>
 
@@ -390,9 +417,12 @@
                     <Canvas x:Name="GhostCanvas" Width="6000" Height="4500" IsHitTestVisible="False"/>
                 </Canvas>
 
-                <!-- 全局搜索浮层：Ctrl+F 唤出，标题和正文一起搜，↑↓ 实时预览命中卡片 -->
-                <Border x:Name="SearchPanel" Visibility="Collapsed" Width="460" MaxHeight="470"
-                        HorizontalAlignment="Center" VerticalAlignment="Top" Margin="0,18,0,0"
+                <!-- 全局搜索浮层：Ctrl+F 唤出，标题和正文一起搜，↑↓ 实时预览命中卡片。
+                     必须放在 Popup 里：Popup 是独立的顶层窗口，能压住 WebView2（HWND）的预览，
+                     否则 Markdown 节点右半边预览会盖在搜索框上面。 -->
+                <Popup x:Name="SearchPopup" PlacementTarget="{Binding ElementName=Viewport}" Placement="Relative"
+                       StaysOpen="True" AllowsTransparency="True" PopupAnimation="Fade">
+                <Border x:Name="SearchPanel" Width="460" MaxHeight="470"
                         Background="{DynamicResource Theme.PanelBg}"
                         BorderBrush="{DynamicResource Theme.PanelBorder}" BorderThickness="1"
                         CornerRadius="6">
@@ -446,8 +476,28 @@
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="ListBoxItem">
                                     <Setter Property="Margin" Value="0,0,0,1"/>
-                                    <Setter Property="Padding" Value="6,4"/>
                                     <Setter Property="Cursor" Value="Hand"/>
+                                    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ListBoxItem">
+                                                <Border x:Name="Bd" CornerRadius="4" Padding="6,4"
+                                                        Background="Transparent" BorderThickness="2,0,0,0"
+                                                        BorderBrush="Transparent">
+                                                    <ContentPresenter/>
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.EditorBg}"/>
+                                                    </Trigger>
+                                                    <Trigger Property="IsSelected" Value="True">
+                                                        <Setter TargetName="Bd" Property="Background" Value="{DynamicResource Theme.EditorBg}"/>
+                                                        <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource Theme.Accent}"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
                                 </Style>
                             </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
@@ -472,6 +522,67 @@
                         </ListBox>
                     </DockPanel>
                 </Border>
+                </Popup>
+
+                <!-- 新建卡片选择器：Ctrl+N 唤出，三个大图标，回车/1/2/3 直接选，Esc 取消 -->
+                <Popup x:Name="NewNodePopup" PlacementTarget="{Binding ElementName=Viewport}" Placement="Relative"
+                       StaysOpen="True" AllowsTransparency="True" PopupAnimation="Fade">
+                    <Border Width="430" Background="{DynamicResource Theme.PanelBg}"
+                            BorderBrush="{DynamicResource Theme.PanelBorder}" BorderThickness="1"
+                            CornerRadius="6" Padding="14,12,14,10"
+                            PreviewKeyDown="NewNodePopup_PreviewKeyDown">
+                        <Border.Effect>
+                            <DropShadowEffect BlurRadius="18" ShadowDepth="4" Opacity="0.45" Color="Black"/>
+                        </Border.Effect>
+                        <StackPanel>
+                            <TextBlock Text="新建什么卡片？" FontSize="13" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource Theme.TitleFg}"/>
+                            <StackPanel Orientation="Horizontal" Margin="0,10,0,0">
+                                <Button x:Name="NewTextTile" Style="{StaticResource ChoiceTile}" Click="NewTextNode_Click"
+                                        ToolTip="纯文字，直接打字，适合记随手一笔">
+                                    <StackPanel>
+                                        <Path Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center"
+                                              Data="{StaticResource Ico.Text}"
+                                              Stroke="{DynamicResource Theme.Accent}" StrokeThickness="1.2"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        <TextBlock Text="文本" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center"
+                                                   Foreground="{DynamicResource Theme.EditorFg}"/>
+                                        <TextBlock Text="回车 / 1" FontSize="10" Margin="0,1,0,0" HorizontalAlignment="Center"
+                                                   Foreground="{DynamicResource Theme.StatusFg}"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="NewMarkdownTile" Style="{StaticResource ChoiceTile}" Click="NewMarkdownNode_Click"
+                                        ToolTip="Markdown，支持表格、代码块、内嵌动画，右侧实时预览">
+                                    <StackPanel>
+                                        <Path Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center"
+                                              Data="{StaticResource Ico.Markdown}"
+                                              Stroke="{DynamicResource Theme.Accent}" StrokeThickness="1.2"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        <TextBlock Text="Markdown" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center"
+                                                   Foreground="{DynamicResource Theme.EditorFg}"/>
+                                        <TextBlock Text="2" FontSize="10" Margin="0,1,0,0" HorizontalAlignment="Center"
+                                                   Foreground="{DynamicResource Theme.StatusFg}"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="NewWebTile" Style="{StaticResource ChoiceTile}" Click="NewWebNode_Click"
+                                        ToolTip="浏览器卡片，嵌一个网页进来">
+                                    <StackPanel>
+                                        <Path Width="26" Height="26" Stretch="Uniform" HorizontalAlignment="Center"
+                                              Data="{StaticResource Ico.Web}"
+                                              Stroke="{DynamicResource Theme.Accent}" StrokeThickness="1.2"
+                                              StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                        <TextBlock Text="Web" FontSize="12" Margin="0,6,0,0" HorizontalAlignment="Center"
+                                                   Foreground="{DynamicResource Theme.EditorFg}"/>
+                                        <TextBlock Text="3" FontSize="10" Margin="0,1,0,0" HorizontalAlignment="Center"
+                                                   Foreground="{DynamicResource Theme.StatusFg}"/>
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+                            <TextBlock Text="←→ 选，回车确定，Esc 取消" FontSize="10" Margin="2,10,0,0"
+                                       Foreground="{DynamicResource Theme.StatusFg}"/>
+                        </StackPanel>
+                    </Border>
+                </Popup>
             </Grid>
         </Border>
     </DockPanel>
