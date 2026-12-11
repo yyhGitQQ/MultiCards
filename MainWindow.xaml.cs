@@ -583,6 +583,20 @@ public partial class MainWindow : Window
         e.Handled = true;
     }
 
+    /// <summary>
+    /// 关闭按钮必须在这一步就办完：如果等 Click（鼠标抬起）才处理，
+    /// 按下时 ListBoxItem 会先把这一下当成"选中"→ SwitchTo → RefreshProjectList 重建 ItemsSource，
+    /// 按钮在抬起前就被从可视树上摘掉，Click 永远不会来，表现就是"这个工程关不掉"。
+    /// </summary>
+    private void ProjectItemClose_PreviewMouseDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton != MouseButton.Left) return;
+        if (sender is not FrameworkElement { Tag: ProjectListItem item }) return;
+
+        e.Handled = true;
+        if (_sessions.TryGetValue(item.FullPath, out var session)) CloseSession(session);
+    }
+
     private void RefreshProjectList()
     {
         _switchingProject = true;

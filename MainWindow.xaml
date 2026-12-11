@@ -380,6 +380,7 @@
                                                Foreground="{DynamicResource Theme.StatusFg}"/>
                                 </StackPanel>
                                 <Button Grid.Column="1" Content="✕" Tag="{Binding}" Click="ProjectItemClose_Click"
+                                        PreviewMouseLeftButtonDown="ProjectItemClose_PreviewMouseDown"
                                         FontSize="11" Padding="4,0" Margin="4,0,0,0" VerticalAlignment="Center"
                                         Background="Transparent" BorderThickness="0" Cursor="Hand"
                                         Foreground="{DynamicResource Theme.StatusFg}" ToolTip="关闭工程"/>
