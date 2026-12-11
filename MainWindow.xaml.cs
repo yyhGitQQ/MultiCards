@@ -2523,13 +2523,35 @@ public partial class MainWindow : Window
         ring.BeginAnimation(UIElement.OpacityProperty, fade);
     }
 
-    /// <summary>source 是否落在 root 这棵可视树里（用于让搜索浮层吃掉自己的点击）。</summary>
+    /// <summary>
+    /// source 是否落在 root 这棵可视树里（用于让搜索浮层吃掉自己的点击）。
+    /// 注意：OriginalSource 不一定是 Visual —— 鼠标滚轮扫过 RichTextBox 时，
+    /// 事件源可能是 Run / Paragraph / FlowDocument 这类 ContentElement，
+    /// 直接 VisualTreeHelper.GetParent 会抛"不是 Visual 或 Visual3D"，所以两条树都走一遍。
+    /// </summary>
     private static bool IsInside(DependencyObject? source, DependencyObject root)
     {
-        for (var current = source; current != null; current = VisualTreeHelper.GetParent(current))
+        var current = source;
+        for (var guard = 0; current != null && guard < 512; guard++)
         {
             if (ReferenceEquals(current, root)) return true;
+
+            try
+            {
+                current = current switch
+                {
+                    Visual or System.Windows.Media.Media3D.Visual3D => VisualTreeHelper.GetParent(current),
+                    ContentElement content => ContentOperations.GetParent(content) ?? (content as FrameworkContentElement)?.Parent,
+                    _ => LogicalTreeHelper.GetParent(current)
+                };
+            }
+            catch
+            {
+                // 混在两种树里的对象（例如 FlowDocument 没有父级）走到头就停
+                return false;
+            }
         }
+
         return false;
     }
 
