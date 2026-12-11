@@ -2288,7 +2288,11 @@ public partial class MainWindow : Window
             JumpToNode(view);
     }
 
-    private void SearchInput_KeyDown(object sender, KeyEventArgs e)
+    /// <summary>
+    /// 必须用 PreviewKeyDown：TextBox 自己的 OnKeyDown 会先把上下键当成光标移动吃掉并标记 Handled，
+    /// 挂在 KeyDown 上的处理器根本轮不到，表现就是"上下键不管用"。
+    /// </summary>
+    private void SearchInput_PreviewKeyDown(object sender, KeyEventArgs e)
     {
         switch (e.Key)
         {
@@ -2335,8 +2339,10 @@ public partial class MainWindow : Window
             ? $"定位到「{view.Node.Title}」（已展开上级分组）"
             : $"定位到「{view.Node.Title}」");
 
-        // SelectNode 会把焦点给节点，这里再抢回搜索框，否则 ↑↓ 就用不了了
-        if (SearchPanel.Visibility == Visibility.Visible) SearchInput.Focus();
+        // SelectNode 会把焦点给节点，这里再抢回来，否则 ↑↓ 就用不了了；
+        // 但如果用户是用鼠标点进结果列表的，就别把焦点偷回输入框，不然列表里连按上下键会断。
+        if (SearchPanel.Visibility == Visibility.Visible && !SearchList.IsKeyboardFocusWithin)
+            SearchInput.Focus();
     }
 
     /// <summary>把被祖先收起的卡片重新露出来：沿连线往上找，遇到收起状态的父卡片就展开。</summary>

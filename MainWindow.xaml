@@ -424,7 +424,7 @@
                                              Foreground="{DynamicResource Theme.EditorFg}"
                                              CaretBrush="{DynamicResource Theme.EditorFg}"
                                              TextChanged="SearchInput_TextChanged"
-                                             KeyDown="SearchInput_KeyDown"/>
+                                             PreviewKeyDown="SearchInput_PreviewKeyDown"/>
                                 </Grid>
                             </Border>
                             <Button Grid.Column="1" Content="✕" Width="26" Height="26" Margin="4,0,0,0" Padding="0"
