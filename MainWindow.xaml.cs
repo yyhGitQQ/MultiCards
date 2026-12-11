@@ -544,16 +544,10 @@ public partial class MainWindow : Window
     /// <summary>关闭一个工程（含当前正在显示的那个）。</summary>
     private void CloseSession(ProjectSession session)
     {
-        if (_sessions.Count <= 1 && ReferenceEquals(session, _activeSession))
-        {
-            SetStatus("这是最后一个工程，先打开别的工程再关闭它");
-            return;
-        }
-
         if (ReferenceEquals(session, _activeSession)) StashActiveSession();
 
         _sessions.Remove(session.Path);
-        try { session.Db.Dispose(); } catch { /* 忽略 */ }
+        try { session.Db.Dispose(); } catch (Exception ex) { Log.Error("[close] Dispose 失败", ex); }
         session.Views.Clear();
 
         RefreshProjectList();
@@ -563,10 +557,26 @@ public partial class MainWindow : Window
         {
             SwitchTo(_sessions.Values.First(), force: true);
         }
+        else if (_sessions.Count == 0)
+        {
+            // 最后一个工程也允许关：回到空工作区，而不是弹个"不许关"让人摸不着头脑
+            ResetEmptyWorkspace();
+        }
         else
         {
             SetStatus($"已关闭：{IOPath.GetFileName(session.Path)}");
         }
+    }
+
+    /// <summary>一个工程都不剩时的空状态：清掉标题和视口，只留一句提示。</summary>
+    private void ResetEmptyWorkspace()
+    {
+        Title = "MultiCards";
+        _zoom = 1;
+        WorldTranslate.X = 60;
+        WorldTranslate.Y = 60;
+        ApplyTransform();
+        SetStatus("已关闭最后一个工程：点「新建」或「打开」继续");
     }
 
     private void ProjectList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -592,7 +602,6 @@ public partial class MainWindow : Window
     {
         if (e.ChangedButton != MouseButton.Left) return;
         if (sender is not FrameworkElement { Tag: ProjectListItem item }) return;
-
         e.Handled = true;
         if (_sessions.TryGetValue(item.FullPath, out var session)) CloseSession(session);
     }
