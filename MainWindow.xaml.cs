@@ -3,10 +3,12 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
@@ -212,6 +214,14 @@ public partial class MainWindow : Window
 
         _autosaveTimer?.Start();
         PersistSession(cleanExit: false);
+
+        // TEMP-VERIFY-SEARCH
+        Dispatcher.BeginInvoke(new Action(() =>
+        {
+            SearchPanel.Visibility = Visibility.Visible;
+            SearchInput.Text = "svg";
+            RunSearch();
+        }), DispatcherPriority.ApplicationIdle);
     }
 
     /// <summary>
@@ -1499,6 +1509,9 @@ public partial class MainWindow : Window
 
     private void Viewport_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        // 点搜索浮层（含结果列表）时不要顺手开始平移、也不该取消选中
+        if (IsInside(e.OriginalSource as DependencyObject, SearchPanel)) return;
+
         Viewport.Focus();
 
         if (e.OriginalSource is DependencyObject source && FindAncestor<NodeView>(source) != null) return;
@@ -1583,6 +1596,9 @@ public partial class MainWindow : Window
 
     private void Viewport_MouseWheel(object sender, MouseWheelEventArgs e)
     {
+        // 在搜索结果列表里滚轮只滚列表，不要顺手把画布缩放掉
+        if (IsInside(e.OriginalSource as DependencyObject, SearchPanel)) return;
+
         if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
         {
             var factor = e.Delta > 0 ? 1.12 : 1 / 1.12;
@@ -2054,6 +2070,13 @@ public partial class MainWindow : Window
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F && (Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            OpenSearch();
+            e.Handled = true;
+            return;
+        }
+
         var focused = Keyboard.FocusedElement as DependencyObject;
         var editingText = focused is TextBox or RichTextBox
                           || FindAncestor<TextBox>(focused) != null
@@ -2082,6 +2105,12 @@ public partial class MainWindow : Window
 
         if (e.Key == Key.Escape)
         {
+            if (SearchPanel.Visibility == Visibility.Visible)
+            {
+                CloseSearch();
+                e.Handled = true;
+                return;
+            }
             CancelLinkDrag();
             return;
         }
@@ -2114,6 +2143,289 @@ public partial class MainWindow : Window
     }
 
     private void SetStatus(string message) => StatusText.Text = message;
+
+    #endregion
+
+    #region 全局搜索
+
+    /// <summary>一条搜索命中。属性名直接给 XAML 绑定用。</summary>
+    public sealed class SearchHit
+    {
+        public required string NodeId { get; init; }
+        public required string Title { get; init; }
+        public required string Kind { get; init; }
+        public required string Snippet { get; init; }
+        public bool TitleHit { get; init; }
+    }
+
+    private bool _suppressSearchJump;
+
+    private void Search_Click(object sender, RoutedEventArgs e) => OpenSearch();
+
+    private void OpenSearch()
+    {
+        if (!HasProject)
+        {
+            SetStatus("先打开或新建一个工程再搜索");
+            return;
+        }
+
+        SearchPanel.Visibility = Visibility.Visible;
+        Panel.SetZIndex(SearchPanel, 999);
+        RunSearch();
+        SearchInput.SelectAll();
+        SearchInput.Focus();
+    }
+
+    private void CloseSearch()
+    {
+        SearchPanel.Visibility = Visibility.Collapsed;
+        SearchList.Items.Clear();
+        Viewport.Focus();
+    }
+
+    private void SearchClose_Click(object sender, RoutedEventArgs e) => CloseSearch();
+
+    private void SearchInput_TextChanged(object sender, TextChangedEventArgs e) => RunSearch();
+
+    /// <summary>把当前工程所有卡片的标题 / 正文 / 地址过一遍，标题命中排前面。</summary>
+    private void RunSearch()
+    {
+        var query = SearchInput.Text.Trim();
+
+        _suppressSearchJump = true;
+        try
+        {
+            SearchList.Items.Clear();
+
+            if (query.Length == 0)
+            {
+                SearchSummary.Text = "输入关键词，搜索当前工程所有卡片的标题与正文";
+                return;
+            }
+
+            var hits = new List<SearchHit>();
+            foreach (var view in _nodeViews.Values)
+            {
+                var node = view.Node;
+                var title = node.Title ?? "";
+                var body = node.Content ?? "";
+                var url = node.Url ?? "";
+
+                var inTitle = title.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                var inBody = body.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                var inUrl = url.IndexOf(query, StringComparison.OrdinalIgnoreCase) >= 0;
+                if (!inTitle && !inBody && !inUrl) continue;
+
+                hits.Add(new SearchHit
+                {
+                    NodeId = node.Id,
+                    Title = string.IsNullOrWhiteSpace(title) ? "（无标题）" : title,
+                    Kind = node.NodeKind switch
+                    {
+                        NodeKind.Markdown => "Markdown",
+                        NodeKind.Web => "Web",
+                        _ => "文本"
+                    },
+                    Snippet = inBody ? BuildSnippet(body, query)
+                            : inUrl ? url
+                            : "标题命中",
+                    TitleHit = inTitle
+                });
+            }
+
+            var ordered = hits.OrderByDescending(h => h.TitleHit)
+                              .ThenBy(h => h.Title, StringComparer.CurrentCulture)
+                              .ToList();
+
+            foreach (var hit in ordered) SearchList.Items.Add(hit);
+
+            SearchSummary.Text = ordered.Count == 0
+                ? $"没有卡片包含「{query}」"
+                : $"共 {ordered.Count} 张命中 · ↑↓ 预览，Enter 定位，Esc 关闭";
+
+            if (SearchList.Items.Count > 0) SearchList.SelectedIndex = 0;
+        }
+        finally
+        {
+            _suppressSearchJump = false;
+        }
+    }
+
+    /// <summary>命中片段：去掉 markdown 里的 html 标签、压平空白，截取关键词前后一小段。</summary>
+    private static string BuildSnippet(string text, string query, int radius = 22)
+    {
+        if (string.IsNullOrEmpty(text)) return "";
+
+        var flat = Regex.Replace(text, "<[^>]{0,400}>", " ");
+        flat = Regex.Replace(flat, @"\s+", " ").Trim();
+        if (flat.Length == 0) return "";
+
+        var at = flat.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+        if (at < 0)
+            return flat.Length <= radius * 2 ? flat : flat[..(radius * 2)] + "…";
+
+        var start = Math.Max(0, at - radius);
+        var length = Math.Min(flat.Length - start, query.Length + radius * 2);
+        var snippet = flat.Substring(start, length);
+        if (start > 0) snippet = "…" + snippet;
+        if (start + length < flat.Length) snippet += "…";
+        return snippet;
+    }
+
+    private void MoveSearchSelection(int delta)
+    {
+        if (SearchList.Items.Count == 0) return;
+        var index = Math.Clamp(SearchList.SelectedIndex + delta, 0, SearchList.Items.Count - 1);
+        SearchList.SelectedIndex = index;
+        SearchList.ScrollIntoView(SearchList.SelectedItem);
+    }
+
+    private void SearchList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_suppressSearchJump) return;
+        if (SearchList.SelectedItem is SearchHit hit && _nodeViews.TryGetValue(hit.NodeId, out var view))
+            JumpToNode(view);
+    }
+
+    private void SearchInput_KeyDown(object sender, KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case Key.Enter:
+                if (SearchList.SelectedItem is SearchHit hit && _nodeViews.TryGetValue(hit.NodeId, out var view))
+                    JumpToNode(view);
+                e.Handled = true;
+                break;
+            case Key.Down:
+                MoveSearchSelection(1);
+                e.Handled = true;
+                break;
+            case Key.Up:
+                MoveSearchSelection(-1);
+                e.Handled = true;
+                break;
+            case Key.Escape:
+                CloseSearch();
+                e.Handled = true;
+                break;
+        }
+    }
+
+    private void SearchList_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            CloseSearch();
+            e.Handled = true;
+        }
+        else if (e.Key == Key.Enter)
+        {
+            CloseSearch();
+            e.Handled = true;
+        }
+    }
+
+    /// <summary>定位：必要时先展开压在它上面的分组，再把卡片摆到视口正中并闪一下。</summary>
+    private void JumpToNode(NodeView view)
+    {
+        var expanded = RevealAncestors(view.Node.Id);
+        CenterOnNode(view);
+        SetStatus(expanded
+            ? $"定位到「{view.Node.Title}」（已展开上级分组）"
+            : $"定位到「{view.Node.Title}」");
+
+        // SelectNode 会把焦点给节点，这里再抢回搜索框，否则 ↑↓ 就用不了了
+        if (SearchPanel.Visibility == Visibility.Visible) SearchInput.Focus();
+    }
+
+    /// <summary>把被祖先收起的卡片重新露出来：沿连线往上找，遇到收起状态的父卡片就展开。</summary>
+    private bool RevealAncestors(string nodeId)
+    {
+        var changed = false;
+        var seen = new HashSet<string>(StringComparer.Ordinal) { nodeId };
+        var queue = new Queue<string>();
+        queue.Enqueue(nodeId);
+
+        while (queue.Count > 0)
+        {
+            var current = queue.Dequeue();
+            foreach (var link in _links)
+            {
+                if (!string.Equals(link.TargetNodeId, current, StringComparison.Ordinal)) continue;
+
+                var parentId = link.SourceNodeId;
+                if (!seen.Add(parentId)) continue;
+
+                if (_nodeViews.TryGetValue(parentId, out var parentView) && parentView.Node.IsChildrenCollapsed)
+                {
+                    parentView.Node.IsChildrenCollapsed = false;
+                    try { _db?.UpdateNodeChildrenCollapsed(parentId, false); } catch { /* 忽略 */ }
+                    parentView.RefreshChildToggle();
+                    changed = true;
+                }
+
+                queue.Enqueue(parentId);
+            }
+        }
+
+        if (changed) RefreshChildVisibility();
+
+        return changed;
+    }
+
+    /// <summary>让卡片居中：装得下就按 100%，装不下就缩到刚好放进去。</summary>
+    private void CenterOnNode(NodeView view)
+    {
+        var width = Math.Max(1, view.Node.Width);
+        var height = Math.Max(1, EffectiveHeight(view.Node));
+
+        var fit = Math.Min((Viewport.ActualWidth - 140) / width, (Viewport.ActualHeight - 140) / height);
+        _zoom = Math.Clamp(fit, MinZoomPercent / 100.0, 1.0);
+
+        WorldTranslate.X = Viewport.ActualWidth / 2 - (view.Node.X + width / 2) * _zoom;
+        WorldTranslate.Y = Viewport.ActualHeight / 2 - (view.Node.Y + height / 2) * _zoom;
+        ApplyTransform();
+
+        SelectNode(view);
+        FlashNode(view.Node);
+    }
+
+    /// <summary>定位后在画布上方画一圈会淡开的高亮框，告诉眼睛"是这张"。</summary>
+    private void FlashNode(GraphNode node)
+    {
+        var ring = new Rectangle
+        {
+            Width = Math.Max(1, node.Width) + 8,
+            Height = Math.Max(1, EffectiveHeight(node)) + 8,
+            RadiusX = 10,
+            RadiusY = 10,
+            Stroke = ThemeManager.Current.Accent,
+            StrokeThickness = 3,
+            IsHitTestVisible = false,
+            Opacity = 1
+        };
+        Canvas.SetLeft(ring, node.X - 4);
+        Canvas.SetTop(ring, node.Y - 4);
+        GhostCanvas.Children.Add(ring);
+
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(1500))
+        {
+            BeginTime = TimeSpan.FromMilliseconds(200)
+        };
+        fade.Completed += (_, _) => GhostCanvas.Children.Remove(ring);
+        ring.BeginAnimation(UIElement.OpacityProperty, fade);
+    }
+
+    /// <summary>source 是否落在 root 这棵可视树里（用于让搜索浮层吃掉自己的点击）。</summary>
+    private static bool IsInside(DependencyObject? source, DependencyObject root)
+    {
+        for (var current = source; current != null; current = VisualTreeHelper.GetParent(current))
+        {
+            if (ReferenceEquals(current, root)) return true;
+        }
+        return false;
+    }
 
     #endregion
 }
