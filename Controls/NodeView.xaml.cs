@@ -1754,10 +1754,58 @@ public partial class NodeView : UserControl
 
     private const int CcRgbInit = 0x00000001;
     private const int CcFullOpen = 0x00000002;
+    private const int CcEnableHook = 0x00000010;
     private const int CcAnyColor = 0x00000100;
+
+    private const int WmInitDialog = 0x0110;
+    private const uint SwpNoSize = 0x0001;
+    private const uint SwpNoZOrder = 0x0004;
+    private const uint SwpNoActivate = 0x0010;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinRect
+    {
+        public int Left, Top, Right, Bottom;
+    }
+
+    private delegate IntPtr DialogHookProc(IntPtr hdlg, int msg, IntPtr wParam, IntPtr lParam);
 
     [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
     private static extern bool ChooseColor(ref ChooseColorData data);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out WinRect rect);
+
+    [DllImport("user32.dll")]
+    private static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern bool IsWindow(IntPtr hWnd);
+
+    // 交给系统的只是一个函数指针，托管侧被 GC 掉就会在对话框回调时崩，必须静态持有。
+    private static readonly DialogHookProc DialogHook = OnDialogMessage;
+
+    /// <summary>本次取色的居中基准窗口（主窗口句柄）。</summary>
+    private static IntPtr CenteringOwner;
+
+    /// <summary>系统调色板自己不会居中（尤其从 Popup 里弹出来时），在 WM_INITDIALOG 里手动摆正。</summary>
+    private static IntPtr OnDialogMessage(IntPtr hdlg, int msg, IntPtr wParam, IntPtr lParam)
+    {
+        if (msg == WmInitDialog) CenterOverOwner(hdlg, CenteringOwner);
+        return IntPtr.Zero;
+    }
+
+    private static void CenterOverOwner(IntPtr dlg, IntPtr owner)
+    {
+        if (owner == IntPtr.Zero || !IsWindow(owner)) return;
+        if (!GetWindowRect(dlg, out var d) || !GetWindowRect(owner, out var o)) return;
+
+        int w = d.Right - d.Left, h = d.Bottom - d.Top;
+        int x = o.Left + (o.Right - o.Left - w) / 2;
+        int y = o.Top + (o.Bottom - o.Top - h) / 2;
+
+        SetWindowPos(dlg, IntPtr.Zero, x, y, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate);
+    }
 
     /// <summary>自定义颜色槽，跨调用保留（和系统对话框的行为一致）。</summary>
     private static readonly int[] CustomColors = new int[16];
@@ -1793,8 +1841,11 @@ public partial class NodeView : UserControl
                 Owner = ownerHandle,
                 Result = ToColorRef(initial),
                 CustomColors = customHandle,
-                Flags = CcRgbInit | CcFullOpen | CcAnyColor
+                Flags = CcRgbInit | CcFullOpen | CcAnyColor | CcEnableHook,
+                Hook = Marshal.GetFunctionPointerForDelegate(DialogHook)
             };
+
+            CenteringOwner = ownerHandle;
 
             if (!ChooseColor(ref data)) return null;   // 用户取消或出错
 
