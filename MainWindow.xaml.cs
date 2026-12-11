@@ -2009,8 +2009,33 @@ public partial class MainWindow : Window
                 view.Deactivate();
         }
 
-        // 视口稳定后把 WebView 挂回原位
-        SetWebContentVisible(true);
+        // 视口稳定后把 WebView 挂回原位——但只有整张卡片都落在视口里才挂。
+        // WebView2 是独立的子 HWND，只受主窗口裁剪，不吃 WPF 的 Viewport/Clip；
+        // 卡片被视口左边缘切掉一角时，这个 HWND 会直接画到功能区左侧和工程列表上，
+        // 看上去就像"左上角被什么控件盖住了"。所以越界的卡片宁可暂时显示占位文字。
+        foreach (var view in _nodeViews.Values)
+        {
+            if (view.Node.NodeKind == NodeKind.Text) continue;
+
+            var fullyInside = !view.Node.IsCollapsed && IsNodeFullyInViewport(view);
+            view.SetWebContentVisible(fullyInside,
+                fullyInside ? null : "卡片超出视口，预览已暂停");
+        }
+    }
+
+    /// <summary>整张卡片是否完整落在视口内（用于决定能不能挂 HWND 版的 WebView2）。</summary>
+    private bool IsNodeFullyInViewport(NodeView view)
+    {
+        const double tolerance = 1;   // 吸收缩放带来的浮点误差
+        var x = view.Node.X * _zoom + WorldTranslate.X;
+        var y = view.Node.Y * _zoom + WorldTranslate.Y;
+        var w = view.Node.Width * _zoom;
+        var h = EffectiveHeight(view.Node) * _zoom;
+
+        return x >= -tolerance
+               && y >= -tolerance
+               && x + w <= Viewport.ActualWidth + tolerance
+               && y + h <= Viewport.ActualHeight + tolerance;
     }
 
     private bool IsNodeInViewport(NodeView view)

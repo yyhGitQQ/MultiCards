@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Text.RegularExpressions;
 using System.Windows;
@@ -27,6 +28,12 @@ public partial class NodeView : UserControl
     private const double NodeMinWidth = 200;
     private const double NodeMinHeight = 120;
     private const double CollapsedHeight = 30;
+
+    /// <summary>当前是否允许把 WebView2 的 HWND 挂在界面上（卡片越出视口时为 false）。</summary>
+    private bool _webContentAllowed = true;
+
+    /// <summary>隐藏预览时代替显示的那句话。</summary>
+    private string? _hiddenHint;
 
     private readonly MainWindow _host;
     private readonly Debouncer _contentSaver;
@@ -699,6 +706,9 @@ public partial class NodeView : UserControl
         finally
         {
             _activating = false;
+            // AcquireAsync 是异步的，可能在主窗口判定"卡片越界、不许挂"之后才挂上，
+            // 这里再补一刀，保证越界卡片的 HWND 永远不会盖到功能区上。
+            if (!_webContentAllowed) SetWebContentVisible(false, _hiddenHint);
         }
     }
 
@@ -764,8 +774,11 @@ public partial class NodeView : UserControl
     }
 
     /// <summary>拖动节点 / 调整大小时临时隐藏 WebView，避免 HWND 遮挡与闪烁。</summary>
-    public void SetWebContentVisible(bool visible)
+    /// <param name="hint">隐藏时代替预览显示的一句话，不传就用默认的"拖动中"文案。</param>
+    public void SetWebContentVisible(bool visible, string? hint = null)
     {
+        _webContentAllowed = visible;
+        _hiddenHint = hint;
         // WebView2 是 HWND（HwndHost）：父容器 Collapsed 并不能让它消失，
         // 卡片移动时 HWND 的屏幕坐标也不会跟着走，于是预览就“脱离”卡片留在原地。
         // 唯一可靠的隐藏方式是把它从可视树里摘下来，显示时再挂回去（同一控制器重挂，页面状态不丢）。
@@ -798,12 +811,12 @@ public partial class NodeView : UserControl
                 // 卡片保持可见，用一句提示代替预览，避免拖动时出现一块空白
                 if (_mdView != null && _mdPlaceholder != null)
                 {
-                    _mdPlaceholder.Text = "拖动中，预览暂时隐藏";
+                    _mdPlaceholder.Text = hint ?? "拖动中，预览暂时隐藏";
                     _mdPlaceholder.Visibility = Visibility.Visible;
                 }
                 if (_webView != null && _webPlaceholder != null)
                 {
-                    _webPlaceholder.Text = "拖动中，视图暂时隐藏";
+                    _webPlaceholder.Text = hint ?? "拖动中，视图暂时隐藏";
                     _webPlaceholder.Visibility = Visibility.Visible;
                 }
             }
@@ -1721,46 +1734,82 @@ public partial class NodeView : UserControl
         ApplyFontColor(color.Value);
     }
 
-    #region 系统调色板（WinForms ColorDialog）
+    #region 系统调色板（comdlg32!ChooseColor）
 
-    /// <summary>把 WinForms 对话框挂到 WPF 窗口上，避免跑到主窗口后面去。</summary>
-    private sealed class InteropOwner : System.Windows.Forms.IWin32Window
+    // 直接 P/Invoke 系统通用对话框，不经 WinForms：WinForms 会给产物注入 DPI 清单，
+    // 与 WPF 的 Per-Monitor 缩放冲突（表现为整窗被放大、左上角被裁）。
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ChooseColorData
     {
-        public InteropOwner(IntPtr handle) => Handle = handle;
-        public IntPtr Handle { get; }
+        public int StructSize;
+        public IntPtr Owner;
+        public IntPtr Instance;
+        public int Result;          // COLORREF：0x00BBGGRR
+        public IntPtr CustomColors; // 16 个 COLORREF
+        public int Flags;
+        public IntPtr CustomData;
+        public IntPtr Hook;
+        public IntPtr TemplateName;
     }
 
-    /// <summary>打开系统调色板，返回所选颜色；取消时返回 null。初始色由调用方给出。</summary>
+    private const int CcRgbInit = 0x00000001;
+    private const int CcFullOpen = 0x00000002;
+    private const int CcAnyColor = 0x00000100;
+
+    [DllImport("comdlg32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern bool ChooseColor(ref ChooseColorData data);
+
+    /// <summary>自定义颜色槽，跨调用保留（和系统对话框的行为一致）。</summary>
+    private static readonly int[] CustomColors = new int[16];
+
+    /// <summary>把 WPF 颜色打包成 COLORREF。</summary>
+    private static int ToColorRef(Color c) => c.R | (c.G << 8) | (c.B << 16);
+
+    private static Color FromColorRef(int v)
+        => Color.FromRgb((byte)(v & 0xFF), (byte)((v >> 8) & 0xFF), (byte)((v >> 16) & 0xFF));
+
+    /// <summary>打开系统调色板，返回所选颜色；取消时返回 null。</summary>
     private Color? PickColor(Color initial)
     {
-        using var dialog = new System.Windows.Forms.ColorDialog
-        {
-            FullOpen = true,                                             // 直接展开自定义色区
-            AnyColor = true,
-            Color = System.Drawing.Color.FromArgb(initial.R, initial.G, initial.B)
-        };
-
         // 样式面板是 StaysOpen=False 的 Popup，模态对话框一抢焦点就会被关掉；
-        // 取色期间临时置为 true，回来后再恢复，这样能连续取几个颜色。
+        // 取色期间临时钉住，回来后再恢复，这样能连续取几个颜色。
         bool wasStaysOpen = StylePopup.StaysOpen;
         StylePopup.StaysOpen = true;
+
+        IntPtr customHandle = IntPtr.Zero;
         try
         {
+            customHandle = Marshal.AllocHGlobal(CustomColors.Length * sizeof(int));
+            Marshal.Copy(CustomColors, 0, customHandle, CustomColors.Length);
+
             var owner = Window.GetWindow(this);
             var ownerHandle = owner == null
                 ? IntPtr.Zero
                 : new System.Windows.Interop.WindowInteropHelper(owner).Handle;
 
-            var result = ownerHandle == IntPtr.Zero
-                ? dialog.ShowDialog()
-                : dialog.ShowDialog(new InteropOwner(ownerHandle));
+            var data = new ChooseColorData
+            {
+                StructSize = Marshal.SizeOf<ChooseColorData>(),
+                Owner = ownerHandle,
+                Result = ToColorRef(initial),
+                CustomColors = customHandle,
+                Flags = CcRgbInit | CcFullOpen | CcAnyColor
+            };
 
-            if (result != System.Windows.Forms.DialogResult.OK) return null;
-            var picked = dialog.Color;
-            return Color.FromRgb(picked.R, picked.G, picked.B);
+            if (!ChooseColor(ref data)) return null;   // 用户取消或出错
+
+            Marshal.Copy(customHandle, CustomColors, 0, CustomColors.Length);
+            return FromColorRef(data.Result);
+        }
+        catch (Exception ex)
+        {
+            Log.Error("打开系统调色板失败", ex);
+            return null;
         }
         finally
         {
+            if (customHandle != IntPtr.Zero) Marshal.FreeHGlobal(customHandle);
+
             // 恢复延后一帧：此刻对话框还没彻底释放，立刻关 Popup 会打断鼠标状态
             Dispatcher.BeginInvoke(new Action(() => StylePopup.StaysOpen = wasStaysOpen),
                                    System.Windows.Threading.DispatcherPriority.Background);
